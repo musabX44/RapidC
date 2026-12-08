@@ -1,0 +1,18 @@
+// M33->M35: bu test artik gecersiz kilindi. Eskiden "len() bir yerel sabit
+// int[] uzerinde calisir" durumunu dogruluyordu; M35'te fixed-size int[]
+// core'dan tamamen kaldirildi (bkz. std/array.rapid). Ayni senaryonun
+// yeni karsiligi: m35tests/test_m35_arraylib_basic.rapid
+// (array::new + array::len).
+use "../std/array.rapid" as array;
+fn main() {
+    var a: array::Array = array::new(5);
+    array::set(a, 0, 10);
+    array::set(a, 1, 20);
+    array::set(a, 2, 30);
+    array::set(a, 3, 40);
+    array::set(a, 4, 50);
+    var n: int = array::len(a);
+    io::out(n);
+    array::destroy(a);
+    return;
+}

@@ -1,0 +1,2 @@
+extern fn printf(fmt: string, ...): int;
+fn shout(): int { return printf("lib_var shout %ld\n", 3); }

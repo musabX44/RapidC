@@ -1,0 +1,4 @@
+fn half(n: int): !int {
+    if (n % 2 != 0) { fail error::Odd; }
+    return n / 2;
+}

@@ -1,0 +1,15 @@
+// M35: efn'de (1) pointer DONUS tipi ve (2) karisik pointee'li cok parametre.
+// Beklenen: 5|1|2|3|
+extern fn memcpy(dst: int *, src: int *, n: int): int *;
+efn cp(dst: int *, src: int *, n: int) => memcpy(dst, src, n);
+efn pick(a: int *, b: byte *, n: int) => n;
+fn main() {
+    var a: int * = alloc(24);
+    var b: int * = alloc(24);
+    var y: byte * = alloc(8);
+    *a = 1; *(a + 1) = 2; *(a + 2) = 3;
+    cp(b, a, 24);
+    io::out(pick(a, y, 5));
+    io::out(*b); io::out(*(b + 1)); io::out(*(b + 2));
+    free(a); free(b); free(y);
+}

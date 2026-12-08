@@ -1,0 +1,39 @@
+// M35-arraylib: map/filter/reduce/forEach/equals/slice/concat.
+// Beklenen cikti: 0 2 4 6 8 10 | 0 2 4 | 15 | 0 1 2 3 4 5 | 1 | 0 | 1 2 3 | 0 2 4 1 2 3
+use "../std/array.rapid" as array;
+
+fn timesTwo(x: int): int { return x * 2; }
+fn isEven(x: int): int { if (x % 2 == 0) { return 1; } return 0; }
+fn addUp(a: int, b: int): int { return a + b; }
+fn printer(x: int): int { io::out(x); return 0; }
+
+fn main() {
+    var a: array::Array = array::range(0, 6);
+
+    var doubled: array::Array = array::map(a, timesTwo);
+    array::print(doubled);
+
+    var evens: array::Array = array::filter(a, isEven);
+    array::print(evens);
+
+    io::out(array::reduce(a, addUp, 0));
+
+    array::forEach(a, printer);
+
+    var b: array::Array = array::range(0, 6);
+    io::out(array::equals(a, b));
+    io::out(array::equals(a, evens));
+
+    var mid: array::Array = array::slice(a, 1, 4);
+    array::print(mid);
+
+    var cat: array::Array = array::concat(evens, mid);
+    array::print(cat);
+
+    array::destroy(a);
+    array::destroy(doubled);
+    array::destroy(evens);
+    array::destroy(b);
+    array::destroy(mid);
+    array::destroy(cat);
+}

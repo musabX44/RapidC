@@ -1,0 +1,2 @@
+use "../std/std.rapid";
+fn twice(s: string): int { return toInt(s) * 2; }

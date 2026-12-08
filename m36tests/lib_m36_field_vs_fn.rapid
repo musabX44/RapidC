@@ -1,0 +1,14 @@
+struct Box {
+    first: int;
+    count: int;
+    cap: int;
+}
+fn count(b: Box): int { return b.count; }
+fn cap(b: Box): int { return b.cap; }
+fn make(): Box {
+    var b: Box;
+    b.first = 1;
+    b.count = 5;
+    b.cap = 9;
+    return b;
+}

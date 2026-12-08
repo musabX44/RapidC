@@ -1,0 +1,6 @@
+// M42: sozdizimi hatasi da dosya:satir biciminde olmali.
+// EXPECT-ERROR: test_m42_parse_line_error.rapid:5: parse error
+fn main() {
+    var x: int = 1;
+    x = ;
+}

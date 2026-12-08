@@ -1,0 +1,22 @@
+// M37: StrMap (string -> string). "yok" = null, "bos string" != null.
+// Beklenen cikti: musab|3|yok=null|bos!=null|varsayilan|ali|0|2
+use "../std/map.rapid" as map;
+fn main() {
+    var sm: map::StrMap = map::strNew();
+    sm = map::strSet(sm, "ad", "musab");
+    sm = map::strSet(sm, "sehir", "kayseri");
+    sm = map::strSet(sm, "bos", "");
+    io::out(map::strGet(sm, "ad"));                    // musab
+    io::out(map::strLen(sm));                          // 3
+    var miss: string = map::strGet(sm, "yok");
+    if (miss == null) { io::out("yok=null"); }         // yok=null   (anahtar yok)
+    var e: string = map::strGet(sm, "bos");
+    if (e == null) { io::out("BUG"); } else { io::out("bos!=null"); }  // bos!=null
+    io::out(map::strGetOr(sm, "yok", "varsayilan"));   // varsayilan
+    sm = map::strSet(sm, "ad", "ali");                 // guncelle
+    io::out(map::strGet(sm, "ad"));                    // ali
+    sm = map::strRemove(sm, "sehir");
+    io::out(map::strHas(sm, "sehir"));                 // 0
+    io::out(map::strLen(sm));                          // 2
+    map::strDestroy(sm);
+}

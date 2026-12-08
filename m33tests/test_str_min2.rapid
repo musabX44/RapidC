@@ -1,0 +1,10 @@
+// `free` bir RapidC builtin'i (sysprog::free) — extern fn olarak yeniden
+// bildirilemez. malloc/memcpy ise dis semboller olarak bildirilebilir.
+extern fn memcpy(dst: int *, src: int *, n: int): int *;
+extern fn malloc(size: int): int *;
+
+fn main() {
+    var p: int * = malloc(10);
+    free(p);
+    io::out(1);
+}

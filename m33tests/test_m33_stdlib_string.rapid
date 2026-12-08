@@ -1,0 +1,29 @@
+// M33: C standard library string.h functions are available in RapidC.
+// The `keyword` => `extern fn` expansion lets C symbols be called directly;
+// `string` type in RapidC maps to C's char*.
+// Note: `free` is NOT here — it's a RapidC builtin (sysprog::free).
+use "../std/strlib.rapid";
+
+fn main() {
+    var s: string = "hello";
+    io::out(strlen(s));       // 5
+
+    var d: string = malloc(6);
+    memcpy(d, s, 5);
+    d[5] = 0;
+    io::out(d);               // hello
+
+    var cmp: int = strcmp(s, d);
+    io::out(cmp);             // 0
+
+    memset(d, 0, 6);
+    io::out(strlen(d));       // 0
+
+    var buf: string = malloc(20);
+    strcpy(buf, "world");
+    io::out(buf);             // world
+    io::out(strlen(buf));     // 5
+
+    strcat(buf, "!");
+    io::out(buf);             // world!
+}

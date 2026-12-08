@@ -1,0 +1,3 @@
+// M43: BEKLENEN HATA
+// EXPECT-ERROR: test_m43_fail_in_plain_error.rapid:3: semantic error: fail used in a function that cannot fail
+fn main() { fail error::A; }

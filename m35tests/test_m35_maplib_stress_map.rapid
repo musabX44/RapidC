@@ -1,0 +1,45 @@
+use "../std/map.rapid" as map;
+
+// Sabit tohumlu LCG; Python referansi ayni formulu kullanir.
+fn next(x: int): int {
+    return (x * 1103515245 + 12345) % 2147483648;
+}
+
+fn keyOf(i: int): string {
+    return "k" + toString(i);
+}
+
+fn main() {
+    var m: map::Map = map::new();
+    var seed: int = 7;
+    var step: int = 0;
+    while (step < 20000) {
+        seed = next(seed);
+        var r: int = seed % 100;
+        seed = next(seed);
+        var kk: int = seed % 400;
+        seed = next(seed);
+        var v: int = (seed % 2001) - 1000;
+        var key: string = keyOf(kk);
+        if (r < 55) {
+            m = map::set(m, key, v);
+        } else if (r < 80) {
+            m = map::remove(m, key);
+        } else if (r < 90) {
+            m = map::inc(m, key, (v % 5 + 5) % 5 + 1);
+        } else {
+            map::get(m, key);
+        }
+        step = step + 1;
+    }
+    io::out(map::len(m));
+    io::out(map::sum(m));
+    var i: int = 0;
+    while (i < 400) {
+        var k2: string = keyOf(i);
+        io::out(map::has(m, k2));
+        io::out(map::get(m, k2));
+        i = i + 1;
+    }
+    map::destroy(m);
+}

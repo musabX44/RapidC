@@ -1,0 +1,12 @@
+// M36: string ==/!= ICERIK karsilastirir. Beklenen: 1 | 0 | 1 | 0 | 1
+fn main() {
+    var a: string = "hello";
+    var b: string = "hel" + "lo";
+    var c: string = "world";
+    if (a == b) { io::out(1); } else { io::out(0); }
+    if (a == c) { io::out(1); } else { io::out(0); }
+    if (a != c) { io::out(1); } else { io::out(0); }
+    if (a != b) { io::out(1); } else { io::out(0); }
+    var r: bool = "" == "";
+    if (r) { io::out(1); } else { io::out(0); }
+}

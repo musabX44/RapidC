@@ -1,0 +1,2 @@
+extern fn strlen(s: string): int;
+fn twice(x: int): int { return x * 200; }

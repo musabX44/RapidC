@@ -1,0 +1,4 @@
+// M43: BEKLENEN HATA
+// EXPECT-ERROR: test_m43_catch_int_for_double_error.rapid:4: semantic error: catch default value type does not match
+fn p(): !double { fail error::A; }
+fn main() { io::out(p() catch 1); }

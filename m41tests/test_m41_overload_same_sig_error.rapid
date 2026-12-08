@@ -1,0 +1,4 @@
+// Ayni imza = redeclaration (overload degil)
+fn f(x: int): int { return x; }
+fn f(y: int): int { return y + 1; }
+fn main() { io::out(f(1)); }

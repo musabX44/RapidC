@@ -1,0 +1,18 @@
+// M37: RUNTIME'da NULL olan string'ler COKMEZ; her islemin iyi tanimli sonucu var.
+// null == null | null != "" | null < "" | null + "a" == "a" | len(null)=0 |
+// toInt(null)=0 | io::out(null)="(null)"
+// Beklenen cikti (| ile ayrilmis): 1|0|1|a|a|0|0|(null)|[(null)]
+fn main() {
+    var n: string = null;
+    var m: string = null;
+    var e: string = "";
+    if (n == m) { io::out(1); } else { io::out(0); }          // 1  null == null
+    if (n == e) { io::out(1); } else { io::out(0); }          // 0  null != ""
+    if (n < e)  { io::out(1); } else { io::out(0); }          // 1  null < ""
+    io::out(n + "a");                                          // a
+    io::out("a" + n);                                          // a
+    io::out(len(n));                                           // 0
+    io::out(toInt(n));                                         // 0
+    io::out(n);                                                // (null)
+    io::out("[{}]", n);                                        // [(null)]
+}

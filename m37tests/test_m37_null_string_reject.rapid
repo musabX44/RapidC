@@ -1,0 +1,6 @@
+// M37: BEKLENEN HATA. `null` literal'i ile SIRALI karsilastirma / aritmetik
+// anlamsizdir ve reddedilir (degiskenler uzerinden yazilabilir).
+fn main() {
+    var s: string = "a";
+    if (s < null) { io::out(1); }
+}

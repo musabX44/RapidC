@@ -1,0 +1,38 @@
+// M43: modul + alias, float/string donusleri, 3 katmanli yayilim, dongu icinde catch.
+use "lib_m43_half.rapid" as L;
+fn quarter(n: int): !int {
+    var h: int = try L::half(n);
+    return try L::half(h);
+}
+fn avg(x: double): !double {
+    if (x < 0.0) { fail error::NegativeInput; }
+    return x / 2.0;
+}
+fn name(i: int): !string {
+    if (i == 0) { fail error::NoName; }
+    return "item";
+}
+fn deep3(): !int { fail error::Deep; }
+fn deep2(): !int { return try deep3(); }
+fn deep1(): !int { return try deep2(); }
+fn main() {
+    io::out(quarter(8) catch -1);
+    io::out(quarter(6) catch -1);
+    io::out(errname(lasterr()));
+    io::out(avg(9.0) catch 0.0);
+    io::out(avg(-1.0) catch 7.5);
+    io::out(name(1) catch "none");
+    io::out(name(0) catch "none");
+    io::out(deep1() catch 99);
+    io::out(errname(lasterr()));
+    var i: int = 0;
+    var bad: int = 0;
+    while (i < 6) {
+        var r: int = L::half(i) catch -1;
+        if (r == -1) { bad++; }
+        i++;
+    }
+    io::out(bad);
+    io::out((try_free(3) catch 0) + (try_free(4) catch 0));
+}
+fn try_free(n: int): !int { return try L::half(n); }

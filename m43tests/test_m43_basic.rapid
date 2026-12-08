@@ -1,0 +1,31 @@
+// M43: temel hata yonetimi: fail / try / catch / lasterr / errname / !void.
+fn parse(s: string): !int {
+    if (len(s) == 0) {
+        fail error::Empty;
+    }
+    if (s[0] == 'x') {
+        fail error::BadDigit;
+    }
+    return toInt(s);
+}
+
+fn twice(s: string): !int {
+    var v: int = try parse(s);
+    return v * 2;
+}
+
+fn check(n: int): !void {
+    if (n < 0) { fail error::Negative; }
+}
+
+fn main() {
+    io::out(twice("21") catch 0);
+    io::out(twice("") catch -1);
+    io::out(errname(lasterr()));
+    io::out(twice("x1") catch -2);
+    io::out(errname(lasterr()));
+    check(5) catch io::out("never");
+    check(-5) catch io::out("caught negative");
+    io::out(errname(lasterr()));
+    io::out(lasterr() == error::Negative);
+}

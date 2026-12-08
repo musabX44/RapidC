@@ -1,0 +1,8 @@
+// M42: `use` ile ice alinan dosyadaki hata, kendi dosya adi ve satiriyla raporlanmali.
+fn okfn(a: int): int {
+    return a + 1;
+}
+fn badfn(): int {
+    var s: string = 5;
+    return 0;
+}

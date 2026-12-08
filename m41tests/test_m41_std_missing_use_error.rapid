@@ -1,0 +1,4 @@
+// use "std/std.rapid"; yok -> ipucu iceren hata beklenir
+fn main() {
+    io::out(toInt("5"));
+}

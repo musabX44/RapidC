@@ -1,0 +1,6 @@
+extern fn memcpy(dst: int *, src: int *, n: int): int *;
+efn memCopy(dst: int *, src: int *, n: int) => memcpy(dst, src, n);
+
+fn main() {
+    io::out(1);
+}

@@ -1,0 +1,10 @@
+// M35: aliasli use + extern fn / keyword. Beklenen: 7|4|42|42|7|101
+use "lib_ext.rapid" as f;
+fn main() {
+    io::out(f::strlen("merhaba"));
+    io::out(f::mysqrt(16.0));
+    io::out(f::labs(-42));
+    io::out(f::twice(21));
+    io::out(f::slen("merhaba"));
+    io::out(f::pub(1));
+}

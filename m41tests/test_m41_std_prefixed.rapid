@@ -1,0 +1,9 @@
+use "../std/std.rapid";
+fn main() {
+    // `std::` oneki opsiyonel: oneksiz ve onekli ayni fonksiyon
+    io::out(std::toInt("10") + toInt("20"));   // 30
+    io::out(std::len("abc") == len("abc"));    // 1
+    var xs: list<int> = [1, 2, 3];
+    io::out(std::len(std::listCopy(xs)));      // 3
+    io::out("std::toInt stays inside string");  // string icindeki std:: dokunulmaz
+}

@@ -1,0 +1,10 @@
+// Legacy kod: use satiri YOK, onek YOK -> std otomatik dahil edilir
+enum Color { Red, Green = 5 }
+fn main() {
+    io::out(toInt("42") + len("abcd"));   // 46
+    io::out(toString(7));                  // 7
+    io::out(toInt(Color::Green));          // 5
+    io::out(std::len("xy"));               // 2 (onek yine opsiyonel)
+    var xs: list<int> = [1, 2, 3];
+    io::out(len(listCopy(xs)));            // 3
+}

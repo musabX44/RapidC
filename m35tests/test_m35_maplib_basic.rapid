@@ -1,0 +1,21 @@
+// M35-maplib: temel map:: kutuphanesi testi (new/set/get/has/len/remove).
+// Beklenen cikti:
+//   3 | 7 | 2 | 1 | 0 | 0 | 99 | 1 | 42
+use "../std/map.rapid" as map;
+
+fn main() {
+    var m: map::Map = map::new();
+    m = map::set(m, "elma", 3);
+    m = map::set(m, "armut", 7);
+    io::out(map::get(m, "elma"));        // 3
+    io::out(map::get(m, "armut"));       // 7
+    io::out(map::len(m));                // 2
+    io::out(map::has(m, "elma"));        // 1
+    io::out(map::has(m, "kiraz"));       // 0
+    io::out(map::get(m, "kiraz"));       // 0  (yok -> 0)
+    io::out(map::getOr(m, "kiraz", 99)); // 99
+    m = map::set(m, "elma", 42);         // guncelleme, len degismez
+    io::out(map::len(m) - 1);            // 1
+    io::out(map::get(m, "elma"));        // 42
+    map::destroy(m);
+}

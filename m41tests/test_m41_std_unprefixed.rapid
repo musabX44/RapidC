@@ -1,0 +1,25 @@
+use "../std/std.rapid";
+enum Color { Red, Green = 5 }
+fn main() {
+    io::out(toInt("42") + len("abcd"));   // 46
+    io::out(toString(7));                  // 7
+    io::out(toInt(3.9));                   // 3
+    io::out(toInt(-3.9));                  // -3
+    io::out(toInt(true));                  // 1
+    io::out(toInt(Color::Green));          // 5
+    var b: byte = 200;
+    io::out(toInt(b) + 1);                 // 201
+    io::out(toString(2.5));                // 2.5
+    var d: double = toDouble(5);
+    io::out(d / 2.0);                      // 2.5
+    var f: float = toFloat(3);
+    io::out(f);                            // 3
+    io::out(toDouble(f) + 0.5);            // 3.5
+    var bl: list<byte> = [];
+    push(bl, 1); push(bl, 2);
+    var bc: list<byte> = listCopy(bl);
+    push(bc, 3);
+    io::out(len(bl));                      // 2
+    io::out(len(bc));                      // 3
+    io::out(syscall(39) > 0);              // 1
+}

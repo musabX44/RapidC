@@ -1,0 +1,4 @@
+// M37: BEKLENEN HATA. `null` yalniz pointer ve string'e atanabilir; int'e degil.
+fn main() {
+    var n: int = null;
+}

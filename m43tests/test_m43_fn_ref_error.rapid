@@ -1,0 +1,4 @@
+// M43: BEKLENEN HATA
+// EXPECT-ERROR: test_m43_fn_ref_error.rapid:4: semantic error: cannot take a reference to a fallible function
+fn p(): !int { fail error::A; }
+fn main() { var f: fn(): int = p; }

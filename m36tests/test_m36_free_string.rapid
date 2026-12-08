@@ -1,0 +1,7 @@
+// M36: free(string) kabul edilmeli. Beklenen cikti: abcd | ok
+fn main() {
+    var s: string = "ab" + "cd";
+    io::out(s);
+    free(s);
+    io::out("ok");
+}

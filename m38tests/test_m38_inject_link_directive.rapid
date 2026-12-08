@@ -1,0 +1,4 @@
+// M38: `link` adi kabuga ulasmamali. rapidc BU DOSYAYI REDDETMELI (cikis
+// kodu != 0) ve hicbir komut calistirmamali. run_inject_test.sh dogrular.
+link "m; touch PWNED_BY_LINK #";
+fn main() { io::out(1); }

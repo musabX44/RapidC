@@ -1,0 +1,9 @@
+// M35: iki aliasli modul ayni C sembolunu (strlen) bildiriyor. Beklenen: 2|200|7|4
+use "lib_ext.rapid" as a;
+use "lib_ext2.rapid" as b;
+fn main() {
+    io::out(a::twice(1));
+    io::out(b::twice(1));
+    io::out(a::strlen("merhaba"));
+    io::out(b::strlen("abcd"));
+}

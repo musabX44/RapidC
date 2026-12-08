@@ -1,0 +1,7 @@
+// std'yi iki yoldan da kullanan modul: tek sefer dahil edilir, cakisma yok
+use "../std/std.rapid";
+use "lib_m41_uses_std.rapid" as lu;
+fn main() {
+    io::out(lu::twice("21"));   // 42
+    io::out(toInt("1") + std::len("xyz"));  // 4
+}

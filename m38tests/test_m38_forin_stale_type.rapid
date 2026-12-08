@@ -1,0 +1,9 @@
+// M38: for-in degiskeni scope cikisinda codegen LocalTable'dan silinmiyordu;
+// ayni isim yeniden kullanilinca local_find() eski (byte) girdiyi buluyor ve
+// int degisken %c ile basiliyordu. Beklenen: 65 / 66 (harf degil).
+fn main() {
+    var bs: list<byte> = [];
+    var xs: list<int> = [65, 66];
+    for (x in bs) { }
+    for (x in xs) { io::out(x); }
+}

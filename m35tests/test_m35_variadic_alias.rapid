@@ -1,0 +1,10 @@
+// M35: aliasli use + VARIADIC extern (printf). efn `...` iletemedigi icin
+// cagri siteleri gercek sembole yeniden yazilir. Iki modul de printf bildirir.
+// Beklenen: a:1 2|b:9|lib_var shout 3|
+use "lib_var.rapid" as a;
+use "lib_var2.rapid" as b;
+fn main() {
+    a::printf("a:%ld %ld\n", 1, 2);
+    b::printf("b:%ld\n", 9);
+    a::shout();
+}

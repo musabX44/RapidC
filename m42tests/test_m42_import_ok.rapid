@@ -1,0 +1,5 @@
+// M42: isaretleyici satirlari normal derlemeyi bozmamali (use + std birlikte).
+use "lib_m42_ok.rapid";
+fn main() {
+    io::out(inc(41));
+}

@@ -1,0 +1,45 @@
+// M37: StrMap 20000 rastgele islem (set/null-set/remove/get), null degerler dahil.
+// Python referansi ile birebir karsilastirilir: test_m37_strmap_stress.expected
+use "../std/map.rapid" as map;
+
+fn next(x: int): int { return (x * 1103515245 + 12345) % 2147483648; }
+fn keyOf(i: int): string { return "k" + toString(i); }
+fn valOf(i: int): string { return "v" + toString(i); }
+
+fn main() {
+    var sm: map::StrMap = map::strNew();
+    var seed: int = 23;
+    var step: int = 0;
+    while (step < 20000) {
+        seed = next(seed);
+        var r: int = seed % 100;
+        seed = next(seed);
+        var kk: int = seed % 300;
+        seed = next(seed);
+        var vv: int = seed % 1000;
+        var key: string = keyOf(kk);
+        if (r < 45) {
+            var val: string = valOf(vv);
+            sm = map::strSet(sm, key, val);
+            free(val);
+        } else if (r < 55) {
+            sm = map::strSet(sm, key, null);      // null DEGER sakla
+        } else if (r < 80) {
+            sm = map::strRemove(sm, key);
+        } else {
+            map::strGet(sm, key);
+        }
+        free(key);
+        step = step + 1;
+    }
+    io::out(map::strLen(sm));
+    var i: int = 0;
+    while (i < 300) {
+        var k2: string = keyOf(i);
+        io::out(map::strHas(sm, k2));
+        io::out(map::strGet(sm, k2));          // yok/null -> (null)
+        free(k2);
+        i = i + 1;
+    }
+    map::strDestroy(sm);
+}

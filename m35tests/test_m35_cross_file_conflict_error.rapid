@@ -1,0 +1,5 @@
+// Beklenen: semantic error. Ayni sembol FARKLI imzayla (string vs int) gercek
+// bir celiskidir; dedupe bunu yutmamali. Negatif test.
+use "lib_strlen_a.rapid" as a;
+use "lib_strlen_int.rapid" as b;
+fn main() { io::out(a::strlen("ab")); }

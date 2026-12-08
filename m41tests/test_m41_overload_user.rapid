@@ -1,0 +1,12 @@
+// Kullanici kodunda overload: ayni ad, farkli parametre tipleri
+fn show(x: int): string { return "int:" + toStr(x); }
+fn show(x: string): string { return "str:" + x; }
+fn show(x: bool): string { if (x) { return "bool:true"; } return "bool:false"; }
+fn show(a: int, b: int): int { return a + b; }
+fn toStr(x: int): string { return "n"; }
+fn main() {
+    io::out(show(1));
+    io::out(show("a"));
+    io::out(show(true));
+    io::out(show(2, 3));
+}

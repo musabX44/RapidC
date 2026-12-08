@@ -1,0 +1,17 @@
+// M36: struct-tipli fonksiyon parametresinin struct'i, ayni isimli bir yerel
+// var daha once gorulmus olmasa da cozulmeli. Beklenen cikti: 7 | 4
+struct Arr {
+    data: int*;
+    length: int;
+}
+fn main() {
+    var x: Arr;
+    x.data = alloc(32);
+    x.length = 4;
+    setv(x, 0, 7);
+    io::out(x.data[0]);
+    io::out(x.length);
+}
+fn setv(a: Arr, i: int, v: int) {
+    a.data[i] = v;
+}

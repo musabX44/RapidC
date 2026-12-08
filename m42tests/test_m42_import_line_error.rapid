@@ -1,0 +1,12 @@
+// M42: kullanici dosyasi `use` ile baska dosya aldiginda satir numaralari kaymamali
+// (eskiden ice alinan metnin uzunlugu kadar kayardi).
+// EXPECT-ERROR: lib_m42_bad.rapid:6: semantic error: type mismatch in declaration: s
+// EXPECT-ERROR: test_m42_import_line_error.rapid:11: semantic error: undefined identifier: nope
+use "lib_m42_bad.rapid";
+
+fn main() {
+    var x: int = 1;
+    io::out(x);
+
+    io::out(nope);
+}

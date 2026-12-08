@@ -1,0 +1,97 @@
+module std global;
+// std/std.rapid — Rapid! cekirdek standart kutuphanesi.
+//
+// M41: Eskiden derleyiciye gomulu (builtin) olan su fonksiyonlar buraya tasindi:
+//
+//     toInt  toString  toFloat  toDouble   (sayisal/string donusumleri)
+//     len    listCopy                       (list<int>, list<byte>, string)
+//     syscall                               (ham Linux syscall, libc syscall(2))
+//
+// Kullanim — dosyanin basina tek satir:
+//
+//     use "std/std.rapid";
+//
+// Onek OPSIYONELDIR: `toInt("42")` (eski/legacy yazim) ile `std::toInt("42")`
+// ayni fonksiyondur. Bu, `module std global;` satirindan gelir: kutuphanenin
+// isimleri mangle edilmez, importer'daki `std::` oneki ise silinir. Acik bir
+// takma ad (`use "std/std.rapid" as s;`) verilirse normal aliasli import gibi
+// calisir (`s::toInt(...)`, oneksiz erisim yok).
+//
+// Ayni ada birden fazla tip icin hizmet eden fonksiyonlar (toInt, len, ...)
+// OVERLOAD ile yazilmistir: ayni ad, farkli parametre tipleri; cagri yerinde
+// argumanin tipine gore secilir (tam eslesme > tamsayi/float uyumu).
+//
+// Derleyicide KALANLAR (bir fonksiyon imzasiyla ifade edilemedikleri icin):
+//   push(list, v)  — ilk argumanini (liste degiskeni) yeni isaretciyle gunceller
+//   alloc(n)       — donus pointee tipi baglamdan cikarilir (`var p: byte* = alloc(8)`)
+//   free(p)        — hem her tur pointer hem string alir
+//   toInt(enum)    — her enum ayri bir tip; std'de tek imzayla yazilamaz
+//   io::out/in/open/read/write/close/errno — `io::` sozdizimi
+//
+// Not: bu dosya `fn` ve `efn` ile yazilmis normal Rapid! kodudur; C tarafinda
+// yalnizca runtime.c'deki kucuk yardimcilari (rapidc_*) cagirir.
+
+// ---- C runtime (runtime.c) ------------------------------------------------
+extern fn rapidc_str_to_int(s: string): int;
+extern fn rapidc_int_to_str(n: int): string;
+extern fn rapidc_double_to_str(d: double): string;
+extern fn rapidc_strlen(s: string): int;
+extern fn rapidc_list_len(xs: list<int>): int;
+extern fn rapidc_blist_len(xs: list<byte>): int;
+extern fn rapidc_list_copy(xs: list<int>): list<int>;
+extern fn rapidc_blist_copy(xs: list<byte>): list<byte>;
+extern fn rapidc_d_to_int(d: double): int;
+extern fn rapidc_f_to_int(f: float): int;
+extern fn rapidc_int_to_d(n: int): double;
+extern fn rapidc_int_to_f(n: int): float;
+extern fn rapidc_uint_to_d(n: uint64): double;
+extern fn rapidc_uint_to_f(n: uint64): float;
+extern fn rapidc_f_to_d(f: float): double;
+extern fn rapidc_d_to_f(d: double): float;
+
+// ---- syscall: libc'nin variadic syscall(2)'si, 1..7 argüman ---------------
+extern fn syscall(nr: int, ...): int;
+
+// ---- toInt: string | float | double | tamsayi | bool  -> int --------------
+// (enum argumani derleyici-icsel; bkz. yukaridaki not.)
+fn toInt(x: int): int { return x; }
+fn toInt(x: string): int { return rapidc_str_to_int(x); }
+fn toInt(x: double): int { return rapidc_d_to_int(x); }
+fn toInt(x: float): int { return rapidc_f_to_int(x); }
+fn toInt(x: bool): int {
+    if (x) { return 1; }
+    return 0;
+}
+
+// ---- toString: tamsayi | float | double -> string -------------------------
+fn toString(x: int): string { return rapidc_int_to_str(x); }
+fn toString(x: double): string { return rapidc_double_to_str(x); }
+fn toString(x: float): string { return rapidc_double_to_str(rapidc_f_to_d(x)); }
+
+// ---- toDouble / toFloat: tamsayi | float | double -------------------------
+fn toDouble(x: int): double { return rapidc_int_to_d(x); }
+fn toDouble(x: uint64): double { return rapidc_uint_to_d(x); }
+fn toDouble(x: double): double { return x; }
+fn toDouble(x: float): double { return rapidc_f_to_d(x); }
+
+fn toFloat(x: int): float { return rapidc_int_to_f(x); }
+fn toFloat(x: uint64): float { return rapidc_uint_to_f(x); }
+fn toFloat(x: float): float { return x; }
+fn toFloat(x: double): float { return rapidc_d_to_f(x); }
+
+// ---- len / listCopy --------------------------------------------------------
+fn len(s: string): int { return rapidc_strlen(s); }
+fn len(xs: list<int>): int { return rapidc_list_len(xs); }
+fn len(xs: list<byte>): int { return rapidc_blist_len(xs); }
+
+fn listCopy(xs: list<int>): list<int> { return rapidc_list_copy(xs); }
+fn listCopy(xs: list<byte>): list<byte> { return rapidc_blist_copy(xs); }
+
+// ---- M43: hata yonetimi yardimcilari --------------------------------------
+// lasterr(): en son `catch` ile yakalanan hatanin kodu (0: hic hata yakalanmadi).
+// errname(kod): hata kodunun adi (`error::NotFound` -> "NotFound").
+// Bkz. RAPID-MANUAL.md "Hata yonetimi".
+extern fn rapidc_lasterr(): int;
+extern fn rapidc_errname(code: int): string;
+fn lasterr(): int { return rapidc_lasterr(); }
+fn errname(code: int): string { return rapidc_errname(code); }

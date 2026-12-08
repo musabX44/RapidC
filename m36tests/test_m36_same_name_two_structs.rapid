@@ -1,0 +1,20 @@
+// M36: ayni degisken adi iki farkli fonksiyonda iki farkli struct tipinde
+// olabilmeli (scope'lu cozum). Beklenen cikti: 1 | 2 | 3 | 4
+struct P { x: int; y: int; }
+struct Q { a: int; b: int; c: int; }
+fn fp(): int {
+    var v: P;
+    v.x = 1; v.y = 2;
+    io::out(v.x); io::out(v.y);
+    return 0;
+}
+fn fq(): int {
+    var v: Q;
+    v.a = 3; v.b = 4; v.c = 5;
+    io::out(v.a); io::out(v.b);
+    return 0;
+}
+fn main() {
+    fp();
+    fq();
+}

@@ -1,0 +1,5 @@
+// M43: BEKLENEN HATA
+// EXPECT-ERROR: test_m43_try_nonfallible_error.rapid:4: semantic error: try applied to a call that cannot fail: q
+fn q(): int { return 1; }
+fn p(): !int { var a: int = try q(); return a; }
+fn main() { io::out(p() catch 0); }

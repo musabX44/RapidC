@@ -1,0 +1,428 @@
+// std/array.rapid — RapidC "array::" kutuphanesi.
+//
+// M35: dilin corundan sabit boyutlu `int[]` tipi (TYPE_ARRAY/TYPE_INT_ARRAY)
+// tamamen kaldirildi. Bu dosya onun yerine gecen, tamamen RapidC icinde
+// (hicbir derleyici degisikligi olmadan) yazilmis, gercek length bilgisi
+// tasiyan dinamik bir dizi kutuphanesidir.
+//
+// M33 BUG_REPORT'taki eksiklik boylece kokten cozulmus olur: eskiden sabit
+// boyutlu bir `T[]` fonksiyon parametresi olarak gectiginde uzunluk bilgisi
+// hicbir yerde tutulmuyordu (len() sessizce 0 donuyordu, sonra derleme
+// hatasina cevrildi). Burada Array bir struct: uzunluk (`length`) struct'in
+// kendi alani olarak HER ZAMAN parametre olarak da tasinir, cunku struct'lar
+// deger olarak fonksiyonlara geciyor (ayni matrix.rapid'deki Matrix gibi).
+//
+// Kullanim:
+//     use "std/array.rapid" as array;
+//
+//     fn main() {
+//         var a: Array = array::new(4);
+//         array::set(a, 0, 10);
+//         array::set(a, 1, 20);
+//         io::out(array::get(a, 1));   // 20
+//         io::out(array::len(a));      // 4
+//         a = array::push(a, 99);      // buyurse yeniden alloc edip donar
+//         io::out(array::len(a));      // 5
+//         array::free(a);
+//     }
+//
+// Not: `push`/benzeri capacity buyutebilen fonksiyonlar Array'i DEGER olarak
+// alip DEGER olarak dondurur (RapidC'de struct pointer parametresi yok);
+// capacity artabilecek her cagridan sonra `a = array::push(a, x);` gibi
+// sonucu geri atamak gerekir. Bu, matrixCreate/matrixSet'in zaten kullandigi
+// ayni struct-deger kaliptir.
+
+struct Array {
+    data: int*;
+    length: int;
+    capacity: int;
+}
+
+// array::new(n) — n elemanlik, hepsi 0 ile sifirlanmis yeni bir dizi.
+fn new(n: int): Array {
+    var a: Array;
+    var cap: int = n;
+    if (cap < 4) {
+        cap = 4;
+    }
+    a.data = alloc(cap * 8);
+    a.length = n;
+    a.capacity = cap;
+    var i: int = 0;
+    while (i < n) {
+        a.data[i] = 0;
+        i = i + 1;
+    }
+    return a;
+}
+
+// array::withCapacity(cap) — 0 uzunlukta ama `cap` elemanlik yer ayrilmis
+// bos bir dizi (push-heavy kullanimda yeniden-alloc sayisini azaltir).
+fn withCapacity(cap: int): Array {
+    var a: Array;
+    var c: int = cap;
+    if (c < 4) {
+        c = 4;
+    }
+    a.data = alloc(c * 8);
+    a.length = 0;
+    a.capacity = c;
+    return a;
+}
+
+// array::len(a) — gercek uzunluk (M33 eksikliginin cozumu: bu alan struct
+// icinde her zaman tasinir, fonksiyon parametresi olarak gecse bile kaybolmaz).
+fn len(a: Array): int {
+    return a.length;
+}
+
+// array::get(a, i) — sinir kontrolluu okuma. Gecersiz index'te 0 doner ve
+// io::out ile bir uyari basar (dilde exception/panic olmadigindan en guvenli
+// secim budur).
+fn get(a: Array, i: int): int {
+    if (i < 0) {
+        io::out("array::get: negatif index");
+        return 0;
+    }
+    if (i >= a.length) {
+        io::out("array::get: index sinirin disinda");
+        return 0;
+    }
+    return a.data[i];
+}
+
+// array::set(a, i, v) — sinir kontrollu yazma.
+fn set(a: Array, i: int, v: int) {
+    if (i < 0) {
+        io::out("array::set: negatif index");
+        return;
+    }
+    if (i >= a.length) {
+        io::out("array::set: index sinirin disinda");
+        return;
+    }
+    a.data[i] = v;
+}
+
+// array::push(a, v) — sona ekler; kapasite dolmussa 2x buyutup kopyalar.
+// DONEN degeri mutlaka geri atayin: `a = array::push(a, v);`
+fn push(a: Array, v: int): Array {
+    if (a.length >= a.capacity) {
+        var newCap: int = a.capacity * 2;
+        var nd: int* = alloc(newCap * 8);
+        var i: int = 0;
+        while (i < a.length) {
+            nd[i] = a.data[i];
+            i = i + 1;
+        }
+        free(a.data);
+        a.data = nd;
+        a.capacity = newCap;
+    }
+    a.data[a.length] = v;
+    a.length = a.length + 1;
+    return a;
+}
+
+// array::pop(a) — son elemani cikarip Array'i (yeni uzunlukla) dondurur.
+// Cikan deger icin once array::last(a) cagirin.
+fn pop(a: Array): Array {
+    if (a.length > 0) {
+        a.length = a.length - 1;
+    }
+    return a;
+}
+
+// array::last(a) — son elemani okur (bos dizide 0 + uyari).
+fn last(a: Array): int {
+    if (a.length == 0) {
+        io::out("array::last: bos dizi");
+        return 0;
+    }
+    return a.data[a.length - 1];
+}
+
+// array::free(a) — heap belleğini serbest birakir. a'yi bu cagridan sonra
+// kullanmayin (matrix.rapid'deki gibi dilde use-after-free kontrolu yok).
+// array::destroy(a) — heap belleğini serbest birakir. a'yi bu cagridan
+// sonra kullanmayin (matrix.rapid'deki gibi dilde use-after-free kontrolu
+// yok). Ismi kasitli olarak `free` degil `destroy`: builtin `free()` ile
+// ayni isimde olursa module.c'nin ns-mangling gecisi kendi govdesindeki
+// `free(a.data)` cagrisini da kendi uzerine (array__free) mangle ediyor ve
+// sonsuz ozyinelemeye donusuyordu.
+fn destroy(a: Array) {
+    free(a.data);
+}
+
+// array::copy(a) — bagimsiz derin kopya.
+fn copy(a: Array): Array {
+    var b: Array = new(a.length);
+    var i: int = 0;
+    while (i < a.length) {
+        b.data[i] = a.data[i];
+        i = i + 1;
+    }
+    return b;
+}
+
+// array::fill(n, v) — n elemanli, hepsi v olan dizi.
+fn fill(n: int, v: int): Array {
+    var a: Array = new(n);
+    var i: int = 0;
+    while (i < n) {
+        a.data[i] = v;
+        i = i + 1;
+    }
+    return a;
+}
+
+// array::range(startv, endv) — [startv, endv) araligi (endv haric), artan.
+fn range(startv: int, endv: int): Array {
+    var n: int = endv - startv;
+    if (n < 0) {
+        n = 0;
+    }
+    var a: Array = new(n);
+    var i: int = 0;
+    while (i < n) {
+        a.data[i] = startv + i;
+        i = i + 1;
+    }
+    return a;
+}
+
+// array::reverse(a) — yerinde ters cevirir (deger yine geri donulur).
+fn reverse(a: Array): Array {
+    var i: int = 0;
+    var j: int = a.length - 1;
+    while (i < j) {
+        var tmp: int = a.data[i];
+        a.data[i] = a.data[j];
+        a.data[j] = tmp;
+        i = i + 1;
+        j = j - 1;
+    }
+    return a;
+}
+
+// array::sum(a) — tum elemanlarin toplami.
+fn sum(a: Array): int {
+    var total: int = 0;
+    var i: int = 0;
+    while (i < a.length) {
+        total = total + a.data[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+// array::max(a) — en buyuk eleman (bos dizide 0 + uyari).
+fn max(a: Array): int {
+    if (a.length == 0) {
+        io::out("array::max: bos dizi");
+        return 0;
+    }
+    var best: int = a.data[0];
+    var i: int = 1;
+    while (i < a.length) {
+        if (a.data[i] > best) {
+            best = a.data[i];
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
+// array::min(a) — en kucuk eleman (bos dizide 0 + uyari).
+fn min(a: Array): int {
+    if (a.length == 0) {
+        io::out("array::min: bos dizi");
+        return 0;
+    }
+    var best: int = a.data[0];
+    var i: int = 1;
+    while (i < a.length) {
+        if (a.data[i] < best) {
+            best = a.data[i];
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
+// array::contains(a, v) — v varsa 1, yoksa 0.
+fn contains(a: Array, v: int): int {
+    var i: int = 0;
+    while (i < a.length) {
+        if (a.data[i] == v) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
+// array::indexOf(a, v) — ilk gorulen index, yoksa -1.
+fn indexOf(a: Array, v: int): int {
+    var i: int = 0;
+    while (i < a.length) {
+        if (a.data[i] == v) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+// array::sort(a) — kucukten buyuge, yerinde insertion sort (basit ve her
+// boyutta dogru).
+//
+// M36 DUZELTME: eski surum, siralama bitince donguden cikmak icin
+// `j = -1000000000` yapiyor, sonra donguden SONRA `a.data[j + 1] = key`
+// yaziyordu. Elemanin yeri bulundugunda (else dali, ornegin zaten sirali
+// bir dizide) j+1 = -999999999 oluyor ve bellek DISINA yazip segfault
+// veriyordu. Simdi eklenecek konum ayri bir `pos` degiskeninde tutuluyor
+// ve dongu `pos` bulununca kosul ile sonlaniyor.
+fn sort(a: Array): Array {
+    var i: int = 1;
+    while (i < a.length) {
+        var key: int = a.data[i];
+        var pos: int = i;              // key'in gidecegi konum
+        var searching: int = 1;
+        while (searching == 1) {
+            if (pos == 0) {
+                searching = 0;
+            } else if (a.data[pos - 1] > key) {
+                a.data[pos] = a.data[pos - 1];
+                pos = pos - 1;
+            } else {
+                searching = 0;
+            }
+        }
+        a.data[pos] = key;
+        i = i + 1;
+    }
+    return a;
+}
+
+// array::print(a) — hizli debug yazdirma: elemanlari alt alta degil, tek
+// tek io::out ile basar (dilde string concatenation/join olmadigindan en
+// basit ve guvenilir sekil budur).
+fn print(a: Array) {
+    var i: int = 0;
+    while (i < a.length) {
+        io::out(a.data[i]);
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------------
+// Ek ozellikler: map / filter / forEach / equals / slice / concat
+// ---------------------------------------------------------------------
+
+// array::map(a, f) — her elemana f uygulanmis YENI bir dizi dondurur (a'yi
+// degistirmez). f: fn(int): int seklinde herhangi bir fonksiyon olabilir.
+fn map(a: Array, f: fn(int): int): Array {
+    var out: Array = new(a.length);
+    var i: int = 0;
+    while (i < a.length) {
+        out.data[i] = f(a.data[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+// array::filter(a, pred) — pred(x) != 0 olan elemanlarla YENI bir dizi
+// dondurur (a'yi degistirmez). pred: fn(int): int, 0/1 (veya herhangi bir
+// int; 0 disi = true) donen bir "predicate" fonksiyonu.
+fn filter(a: Array, pred: fn(int): int): Array {
+    var out: Array = withCapacity(a.length);
+    var i: int = 0;
+    while (i < a.length) {
+        if (pred(a.data[i]) != 0) {
+            out = push(out, a.data[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+// array::reduce(a, f, initial) — sol-katlama: acc = f(acc, x) her eleman
+// icin sirayla. Ornek: array::reduce(a, add, 0) toplamla ayni sonucu verir.
+fn reduce(a: Array, f: fn(int, int): int, initial: int): int {
+    var acc: int = initial;
+    var i: int = 0;
+    while (i < a.length) {
+        acc = f(acc, a.data[i]);
+        i = i + 1;
+    }
+    return acc;
+}
+
+// array::forEach(a, f) — her eleman icin f(x) cagirir (yan etki icin;
+// donus degeri kullanilmaz).
+fn forEach(a: Array, f: fn(int): int) {
+    var i: int = 0;
+    while (i < a.length) {
+        f(a.data[i]);
+        i = i + 1;
+    }
+}
+
+// array::equals(a, b) — ayni uzunluk ve ayni sirada ayni degerler ise 1,
+// degilse 0.
+fn equals(a: Array, b: Array): int {
+    if (a.length != b.length) {
+        return 0;
+    }
+    var i: int = 0;
+    while (i < a.length) {
+        if (a.data[i] != b.data[i]) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return 1;
+}
+
+// array::slice(a, startv, endv) — [startv, endv) araligindaki elemanlardan
+// YENI bir dizi (a'yi degistirmez). Sinirlar otomatik olarak [0, a.length]
+// icine kirpilir; startv >= endv ise bos dizi doner.
+fn slice(a: Array, startv: int, endv: int): Array {
+    var s: int = startv;
+    var e: int = endv;
+    if (s < 0) {
+        s = 0;
+    }
+    if (e > a.length) {
+        e = a.length;
+    }
+    if (s >= e) {
+        return new(0);
+    }
+    var n: int = e - s;
+    var out: Array = new(n);
+    var i: int = 0;
+    while (i < n) {
+        out.data[i] = a.data[s + i];
+        i = i + 1;
+    }
+    return out;
+}
+
+// array::concat(a, b) — a'nin ardindan b'nin elemanlarini iceren YENI bir
+// dizi (ikisini de degistirmez).
+fn concat(a: Array, b: Array): Array {
+    var out: Array = new(a.length + b.length);
+    var i: int = 0;
+    while (i < a.length) {
+        out.data[i] = a.data[i];
+        i = i + 1;
+    }
+    var j: int = 0;
+    while (j < b.length) {
+        out.data[a.length + j] = b.data[j];
+        j = j + 1;
+    }
+    return out;
+}

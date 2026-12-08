@@ -1,0 +1,6 @@
+// M35: fixed-size `int[]` type/literal must be REJECTED at parse time now
+// (removed from the core language). Expected to fail parsing.
+fn main() {
+    var a: int[] = [10, 20, 30];
+    io::out(a[0]);
+}

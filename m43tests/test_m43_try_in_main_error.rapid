@@ -1,0 +1,4 @@
+// M43: BEKLENEN HATA
+// EXPECT-ERROR: test_m43_try_in_main_error.rapid:4: semantic error: try used in a function that cannot fail
+fn p(): !int { fail error::A; }
+fn main() { var a: int = try p(); io::out(a); }

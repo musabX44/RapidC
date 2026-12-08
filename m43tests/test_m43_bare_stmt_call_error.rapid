@@ -1,0 +1,4 @@
+// M43: BEKLENEN HATA
+// EXPECT-ERROR: test_m43_bare_stmt_call_error.rapid:4: semantic error: call to fallible function must be wrapped in try or catch: p
+fn p(): !int { fail error::A; }
+fn main() { p(); }

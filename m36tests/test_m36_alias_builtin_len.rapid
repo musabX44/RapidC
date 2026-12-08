@@ -1,0 +1,8 @@
+// M36: BEKLENEN HATA testi. Modul kendi `len(int)`'ini tanimlarsa, ayni
+// dosyadaki builtin `len(s)` cagrisi da `L__len`'e cevrilir (metin duzeyinde
+// ayirt edilemez). Derleme HATA vermeli VE hata mesaji nedeni (builtin
+// golgelenmesi) acikca soylemeli.
+use "lib_m36_shadow_len.rapid" as L;
+fn main() {
+    io::out(L::slen("abc"));
+}

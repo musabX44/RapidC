@@ -1,0 +1,11 @@
+// M35: farkli dosyalar ayni C sembolunu ayni imzayla bildirir (param ADI
+// farkli: s vs x, ana dosya da kendi bildirimini yapar). Celisme degildir.
+// Beklenen: 4|5|4|
+use "lib_strlen_a.rapid";
+use "lib_strlen_b.rapid";
+extern fn strlen(z: string): int;
+fn main() {
+    io::out(strlen("abcd"));
+    io::out(strlen("abcde"));
+    io::out(strlen("wxyz"));
+}

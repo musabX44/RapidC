@@ -1,0 +1,7 @@
+extern fn strlen(s: string): int;
+keyword mysqrt(x: double): double => extern "sqrt" from "m";
+keyword labs(x: int): int => extern "labs";
+fn twice(x: int): int { return x * 2; }
+fn slen(s: string): int { return strlen(s); }
+private fn secret(x: int): int { return x + 100; }
+fn pub(x: int): int { return secret(x); }

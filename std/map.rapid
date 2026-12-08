@@ -1,0 +1,917 @@
+// std/map.rapid — RapidC "map::" kutuphanesi (hash map / sozluk).
+//
+// std/array.rapid ile ayni felsefe: derleyiciye HIC dokunmadan, tamamen
+// RapidC icinde yazilmis, struct tabanli, alloc()/pointer uzerine kurulu.
+//
+// Iki ayri sozluk tipi vardir:
+//
+//   Map     : string  -> int   (en yaygin kullanim: kelime sayaci, ayar tablosu)
+//   IntMap  : int     -> int   (id -> deger, sayac, onbellek)
+//   StrMap  : string  -> string (M37: ayar/sozluk/cache; yok = `null` string,
+//             yani "yok" ile "bos string" AYRI ayirt edilir — Map::get'in
+//             "yok -> 0" belirsizligi burada yok)
+//
+// Kullanim:
+//     use "std/map.rapid" as map;
+//
+//     fn main() {
+//         var m: map::Map = map::new();
+//         m = map::set(m, "elma", 3);
+//         m = map::set(m, "armut", 7);
+//         io::out(map::get(m, "elma"));          // 3
+//         io::out(map::has(m, "kiraz"));         // 0
+//         io::out(map::len(m));                  // 2
+//         m = map::remove(m, "elma");
+//         map::destroy(m);
+//     }
+//
+// ---------------------------------------------------------------------
+// ONEMLI: struct DEGER olarak gecer (array.rapid ile ayni kural)
+// ---------------------------------------------------------------------
+// RapidC'de struct'lar fonksiyonlara DEGER olarak gecer; bir fonksiyonun
+// icinde `m.count = ...` yazmak cagiranin kopyasini DEGISTIRMEZ. Heap
+// uzerindeki veri (keys/vals/state dizileri) ise paylasilir. Bu yuzden
+// alan degerlerini (count, capacity, dizi pointer'lari) degistirebilecek
+// her fonksiyon Map'i DEGER olarak dondurur ve sonucu geri atamak gerekir:
+//
+//     m = map::set(m, "a", 1);       // set yeni anahtar ekleyebilir -> geri ata
+//     m = map::remove(m, "a");       // remove sayaci degistirir      -> geri ata
+//
+// Yalnizca OKUYAN fonksiyonlar (get/has/len/keyAt/valAt/...) geri atama
+// gerektirmez.
+//
+// ---------------------------------------------------------------------
+// Implementasyon notlari
+// ---------------------------------------------------------------------
+// * Acik adresleme (open addressing) + dogrusal yoklama (linear probing).
+// * Her hucrenin durumu `state` dizisinde: 0 = bos, 1 = dolu, 2 = silinmis
+//   (tombstone). Silinen hucre arama zincirini KIRMAZ.
+// * Kapasite her zaman 2'nin kuvveti; doluluk (dolu + tombstone) %70'i
+//   gecince iki katina buyutulup yeniden hash'lenir (tombstone'lar da
+//   temizlenir).
+// * String anahtarlar KOPYALANIR (Map kendi kopyasini tutar), boylece
+//   cagiran taraf kendi string'ini serbest birakabilir/degistirebilir.
+//
+// ---------------------------------------------------------------------
+// Derleyici notlari (M36)
+// ---------------------------------------------------------------------
+// Bu kutuphanenin ilk surumu uc derleyici hatasini kutuphane tarafinda
+// asiyordu (string `==` pointer karsilastirmasi, struct parametre tipinin
+// cozulememesi ve degisken adinin global olmasi, free(string) yoklugu).
+// M36'da uc hata da DERLEYICIDE duzeltildi; gecici cozumler (`__anchor*`,
+// `<`/`>` ile esitlik, `__freeStr` keyword'u, zorunlu m/im/om/nm isimleri)
+// kaldirildi. Kalan tek sinir:
+//
+//   * Bu dosya kendi `len(m: Map)` fonksiyonunu tanimladigi icin module.c
+//     dosyadaki HER `len(...)` cagrisini `map__len(...)`'e cevirir; builtin
+//     `len(s)` (string uzunlugu) bu dosyada KULLANILAMAZ. Bu yuzden
+//     `__hashStr` string sonuna NUL bayti gorunceye kadar yuruyor.
+//     (Derleyici bunu artik acik bir hata notuyla bildiriyor.)
+
+struct Map {
+    keys: string*;      // anahtar dizisi (state==1 olan hucrelerde gecerli)
+    vals: int*;         // deger dizisi
+    state: int*;        // 0 bos, 1 dolu, 2 silinmis
+    count: int;         // dolu hucre sayisi
+    used: int;          // dolu + tombstone sayisi (buyume kararı icin)
+    capacity: int;      // hucre sayisi, HER ZAMAN 2'nin kuvveti
+}
+
+struct IntMap {
+    keys: int*;
+    vals: int*;
+    state: int*;
+    count: int;
+    used: int;
+    capacity: int;
+}
+
+// M37: string -> string. Degerler KOPYALANIR (Map anahtarlari gibi); `null`
+// de gecerli bir DEGER olarak saklanabilir ama get'te "yok" ile ayirt
+// edilemez (ayirmak icin strHas kullanin).
+struct StrMap {
+    keys: string*;
+    vals: string*;
+    state: int*;
+    count: int;
+    used: int;
+    capacity: int;
+}
+
+// ---------------------------------------------------------------------
+// Dahili yardimcilar
+// ---------------------------------------------------------------------
+
+// Icerik esitligi. (M36: `==` artik icerik karsilastirir; eskiden pointer
+// kimligi karsilastirdigi icin `<`/`>` ile turetiliyordu.)
+fn __streq(a: string, b: string): int {
+    if (a == b) { return 1; }
+    return 0;
+}
+
+// djb2 string hash'i; sonuc her zaman >= 0.
+fn __hashStr(s: string): int {
+    var h: int = 5381;
+    var i: int = 0;
+    // NOT: builtin len(s) BURADA KULLANILAMAZ. Bu dosya kendi `len(m: Map)`
+    // fonksiyonunu tanimladigi icin module.c'nin ns-mangling gecisi bu
+    // dosyadaki her `len(...)` cagrisini `map__len(...)`'e cevirir
+    // (array.rapid'deki `free`/destroy notuyla ayni tuzak). Bu yuzden
+    // string sonuna kadar C-tarzi NUL sonlandirmayla yuruyoruz.
+    var ch: int = s[0];
+    while (ch != 0) {
+        h = h * 33 + ch;
+        i = i + 1;
+        ch = s[i];
+    }
+    if (h < 0) {
+        h = -h;
+    }
+    if (h < 0) {
+        h = 0;
+    }
+    return h;
+}
+
+// int anahtar icin karistirici (ardisik id'lerin ayni kovaya
+// yigilmamasi icin); sonuc her zaman >= 0.
+fn __hashInt(k: int): int {
+    var h: int = k;
+    if (h < 0) {
+        h = -h;
+    }
+    h = h * 2654435761;
+    if (h < 0) {
+        h = -h;
+    }
+    if (h < 0) {
+        h = 0;
+    }
+    return h;
+}
+
+// Kapasite hep 2'nin kuvveti oldugundan `h % cap` yeterli (bit-and'e gerek
+// yok ve negatif olamayacagi yukaridaki hash'lerle garanti).
+fn __slot(h: int, cap: int): int {
+    return h % cap;
+}
+
+// Verilen istegi karsilayan en kucuk 2'nin kuvveti (en az 8).
+fn __pow2(want: int): int {
+    var c: int = 8;
+    while (c < want) {
+        c = c * 2;
+    }
+    return c;
+}
+
+// =====================================================================
+//                       Map  (string -> int)
+// =====================================================================
+
+// map::newCap(want) — en az `want` hucreli bos bir Map.
+fn newCap(want: int): Map {
+    var m: Map;
+    var cap: int = __pow2(want);
+    m.keys = alloc(cap * 8);
+    m.vals = alloc(cap * 8);
+    m.state = alloc(cap * 8);
+    m.count = 0;
+    m.used = 0;
+    m.capacity = cap;
+    var i: int = 0;
+    while (i < cap) {
+        m.state[i] = 0;
+        m.vals[i] = 0;
+        i = i + 1;
+    }
+    return m;
+}
+
+// map::new() — bos Map.
+fn new(): Map {
+    return newCap(8);
+}
+
+// map::len(m) — anahtar sayisi.
+fn len(m: Map): int {
+    return m.count;
+}
+
+// __find(m, key) — anahtarin hucre indeksi, yoksa -1.
+fn __find(m: Map, key: string): int {
+    var idx: int = __slot(__hashStr(key), m.capacity);
+    var probes: int = 0;
+    while (probes < m.capacity) {
+        var st: int = m.state[idx];
+        if (st == 0) {
+            return -1;
+        }
+        if (st == 1) {
+            if (__streq(m.keys[idx], key) == 1) {
+                return idx;
+            }
+        }
+        idx = __slot(idx + 1, m.capacity);
+        probes = probes + 1;
+    }
+    return -1;
+}
+
+// map::has(m, key) — varsa 1, yoksa 0.
+fn has(m: Map, key: string): int {
+    if (__find(m, key) >= 0) {
+        return 1;
+    }
+    return 0;
+}
+
+// map::get(m, key) — deger; anahtar yoksa 0 (0'i "yok"tan ayirmak icin
+// map::has veya map::getOr kullanin).
+fn get(m: Map, key: string): int {
+    var idx: int = __find(m, key);
+    if (idx < 0) {
+        return 0;
+    }
+    return m.vals[idx];
+}
+
+// map::getOr(m, key, fallback) — anahtar yoksa `fallback` doner.
+fn getOr(m: Map, key: string, fallback: int): int {
+    var idx: int = __find(m, key);
+    if (idx < 0) {
+        return fallback;
+    }
+    return m.vals[idx];
+}
+
+// __rehash(m, newCap) — icerigi yeni, `newCap` hucreli dizilere tasir
+// (tombstone'lar atilir). Eski dizileri free eder. Anahtar string'leri
+// kopyalanmaz, sahiplik yeni tabloya gecer.
+fn __rehash(m: Map, want: int): Map {
+    var nm: Map = newCap(want);
+    var i: int = 0;
+    while (i < m.capacity) {
+        if (m.state[i] == 1) {
+            var idx: int = __slot(__hashStr(m.keys[i]), nm.capacity);
+            while (nm.state[idx] != 0) {
+                idx = __slot(idx + 1, nm.capacity);
+            }
+            nm.keys[idx] = m.keys[i];
+            nm.vals[idx] = m.vals[i];
+            nm.state[idx] = 1;
+            nm.count = nm.count + 1;
+            nm.used = nm.used + 1;
+        }
+        i = i + 1;
+    }
+    free(m.keys);
+    free(m.vals);
+    free(m.state);
+    return nm;
+}
+
+// map::set(m, key, val) — ekler veya gunceller. DONEN degeri geri atayin:
+//     m = map::set(m, "a", 1);
+fn set(m: Map, key: string, val: int): Map {
+    var idx: int = __find(m, key);
+    if (idx >= 0) {
+        m.vals[idx] = val;
+        return m;
+    }
+    // Yeni anahtar: doluluk (tombstone dahil) %70'i asacaksa once buyut.
+    if ((m.used + 1) * 10 > m.capacity * 7) {
+        var want: int = m.capacity;
+        // Gercekten doluysa (tombstone degil) iki katina cik, aksi halde
+        // ayni boyutta rehash tombstone'lari temizler.
+        if ((m.count + 1) * 10 > m.capacity * 5) {
+            want = m.capacity * 2;
+        }
+        m = __rehash(m, want);
+    }
+    var pos: int = __slot(__hashStr(key), m.capacity);
+    // Ilk bos VEYA silinmis hucreyi kullan (anahtar yok oldugunu zaten
+    // biliyoruz).
+    while (m.state[pos] == 1) {
+        pos = __slot(pos + 1, m.capacity);
+    }
+    if (m.state[pos] == 0) {
+        m.used = m.used + 1;
+    }
+    // Anahtarin KENDI kopyasini tut (cagiran serbest birakabilsin).
+    var copy: string = key + "";
+    m.keys[pos] = copy;
+    m.vals[pos] = val;
+    m.state[pos] = 1;
+    m.count = m.count + 1;
+    return m;
+}
+
+// map::remove(m, key) — anahtari siler (yoksa sessizce hicbir sey yapmaz).
+// DONEN degeri geri atayin.
+fn remove(m: Map, key: string): Map {
+    var idx: int = __find(m, key);
+    if (idx < 0) {
+        return m;
+    }
+    free(m.keys[idx]);
+    m.state[idx] = 2;
+    m.count = m.count - 1;
+    return m;
+}
+
+// map::clear(m) — tum anahtarlari siler, kapasiteyi korur.
+fn clear(m: Map): Map {
+    var i: int = 0;
+    while (i < m.capacity) {
+        if (m.state[i] == 1) {
+            free(m.keys[i]);
+        }
+        m.state[i] = 0;
+        i = i + 1;
+    }
+    m.count = 0;
+    m.used = 0;
+    return m;
+}
+
+// map::destroy(m) — tum heap belleğini serbest birakir. Sonra m'yi
+// kullanmayin (dilde use-after-free kontrolu yok).
+fn destroy(m: Map) {
+    var i: int = 0;
+    while (i < m.capacity) {
+        if (m.state[i] == 1) {
+            free(m.keys[i]);
+        }
+        i = i + 1;
+    }
+    free(m.keys);
+    free(m.vals);
+    free(m.state);
+}
+
+// ---------------------------------------------------------------------
+// Gezinme (iteration). Map'te siralama garantisi YOKTUR. Kullanim:
+//
+//     var i: int = 0;
+//     while (i < map::cells(m)) {
+//         if (map::occupied(m, i) == 1) {
+//             io::out("{} = {}", map::keyAt(m, i), map::valAt(m, i));
+//         }
+//         i = i + 1;
+//     }
+//
+// Ya da tum dolu hucreler icin hazir yardimcilar: map::forEach / map::print.
+// ---------------------------------------------------------------------
+
+// map::cells(m) — hucre sayisi (gezinme sinirlari icin).
+fn cells(m: Map): int {
+    return m.capacity;
+}
+
+// map::occupied(m, i) — i. hucre doluysa 1.
+fn occupied(m: Map, i: int): int {
+    if (i < 0) { return 0; }
+    if (i >= m.capacity) { return 0; }
+    if (m.state[i] == 1) { return 1; }
+    return 0;
+}
+
+// map::keyAt(m, i) — i. hucrenin anahtari (bos/gecersizse "").
+fn keyAt(m: Map, i: int): string {
+    if (occupied(m, i) == 0) { return ""; }
+    return m.keys[i];
+}
+
+// map::valAt(m, i) — i. hucrenin degeri (bos/gecersizse 0).
+fn valAt(m: Map, i: int): int {
+    if (occupied(m, i) == 0) { return 0; }
+    return m.vals[i];
+}
+
+// map::forEach(m, f) — her (anahtar, deger) cifti icin f(anahtar, deger)
+// cagirir. f: fn(string, int): int (donus degeri yok sayilir).
+fn forEach(m: Map, f: fn(string, int): int) {
+    var i: int = 0;
+    while (i < m.capacity) {
+        if (m.state[i] == 1) {
+            f(m.keys[i], m.vals[i]);
+        }
+        i = i + 1;
+    }
+}
+
+// map::print(m) — her cifti "anahtar = deger" olarak basar.
+fn print(m: Map) {
+    var i: int = 0;
+    while (i < m.capacity) {
+        if (m.state[i] == 1) {
+            io::out("{} = {}", m.keys[i], m.vals[i]);
+        }
+        i = i + 1;
+    }
+}
+
+// map::sum(m) — tum degerlerin toplami.
+fn sum(m: Map): int {
+    var total: int = 0;
+    var i: int = 0;
+    while (i < m.capacity) {
+        if (m.state[i] == 1) {
+            total = total + m.vals[i];
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+// map::copy(m) — bagimsiz derin kopya (anahtarlar da kopyalanir).
+fn copy(m: Map): Map {
+    var nm: Map = newCap(m.capacity);
+    var i: int = 0;
+    while (i < m.capacity) {
+        if (m.state[i] == 1) {
+            nm = set(nm, m.keys[i], m.vals[i]);
+        }
+        i = i + 1;
+    }
+    return nm;
+}
+
+// map::merge(m, om) — om'nun tum ciftlerini m'ye ekler/gunceller (cakismada
+// om kazanir). om degismez. Sonucu geri atayin: m = map::merge(m, om);
+fn merge(m: Map, om: Map): Map {
+    var i: int = 0;
+    while (i < om.capacity) {
+        if (om.state[i] == 1) {
+            m = set(m, om.keys[i], om.vals[i]);
+        }
+        i = i + 1;
+    }
+    return m;
+}
+
+// map::inc(m, key, delta) — anahtarin degerini delta kadar artirir (yoksa 0'dan
+// baslar). Sayac kaliplari icin: m = map::inc(m, kelime, 1);
+fn inc(m: Map, key: string, delta: int): Map {
+    var idx: int = __find(m, key);
+    if (idx >= 0) {
+        m.vals[idx] = m.vals[idx] + delta;
+        return m;
+    }
+    return set(m, key, delta);
+}
+
+// =====================================================================
+//                       IntMap  (int -> int)
+// =====================================================================
+
+// map::intNewCap(want) — en az `want` hucreli bos IntMap.
+fn intNewCap(want: int): IntMap {
+    var im: IntMap;
+    var cap: int = __pow2(want);
+    im.keys = alloc(cap * 8);
+    im.vals = alloc(cap * 8);
+    im.state = alloc(cap * 8);
+    im.count = 0;
+    im.used = 0;
+    im.capacity = cap;
+    var i: int = 0;
+    while (i < cap) {
+        im.state[i] = 0;
+        im.keys[i] = 0;
+        im.vals[i] = 0;
+        i = i + 1;
+    }
+    return im;
+}
+
+// map::intNew() — bos IntMap.
+fn intNew(): IntMap {
+    return intNewCap(8);
+}
+
+// map::intLen(im) — anahtar sayisi.
+fn intLen(im: IntMap): int {
+    return im.count;
+}
+
+fn __intFind(im: IntMap, key: int): int {
+    var idx: int = __slot(__hashInt(key), im.capacity);
+    var probes: int = 0;
+    while (probes < im.capacity) {
+        var st: int = im.state[idx];
+        if (st == 0) {
+            return -1;
+        }
+        if (st == 1) {
+            if (im.keys[idx] == key) {
+                return idx;
+            }
+        }
+        idx = __slot(idx + 1, im.capacity);
+        probes = probes + 1;
+    }
+    return -1;
+}
+
+// map::intHas(im, key) — varsa 1, yoksa 0.
+fn intHas(im: IntMap, key: int): int {
+    if (__intFind(im, key) >= 0) {
+        return 1;
+    }
+    return 0;
+}
+
+// map::intGet(im, key) — deger; yoksa 0.
+fn intGet(im: IntMap, key: int): int {
+    var idx: int = __intFind(im, key);
+    if (idx < 0) {
+        return 0;
+    }
+    return im.vals[idx];
+}
+
+// map::intGetOr(im, key, fallback) — yoksa `fallback`.
+fn intGetOr(im: IntMap, key: int, fallback: int): int {
+    var idx: int = __intFind(im, key);
+    if (idx < 0) {
+        return fallback;
+    }
+    return im.vals[idx];
+}
+
+fn __intRehash(im: IntMap, want: int): IntMap {
+    var nim: IntMap = intNewCap(want);
+    var i: int = 0;
+    while (i < im.capacity) {
+        if (im.state[i] == 1) {
+            var idx: int = __slot(__hashInt(im.keys[i]), nim.capacity);
+            while (nim.state[idx] != 0) {
+                idx = __slot(idx + 1, nim.capacity);
+            }
+            nim.keys[idx] = im.keys[i];
+            nim.vals[idx] = im.vals[i];
+            nim.state[idx] = 1;
+            nim.count = nim.count + 1;
+            nim.used = nim.used + 1;
+        }
+        i = i + 1;
+    }
+    free(im.keys);
+    free(im.vals);
+    free(im.state);
+    return nim;
+}
+
+// map::intSet(im, key, val) — ekler veya gunceller. Sonucu geri atayin:
+//     im = map::intSet(im, 42, 7);
+fn intSet(im: IntMap, key: int, val: int): IntMap {
+    var idx: int = __intFind(im, key);
+    if (idx >= 0) {
+        im.vals[idx] = val;
+        return im;
+    }
+    if ((im.used + 1) * 10 > im.capacity * 7) {
+        var want: int = im.capacity;
+        if ((im.count + 1) * 10 > im.capacity * 5) {
+            want = im.capacity * 2;
+        }
+        im = __intRehash(im, want);
+    }
+    var pos: int = __slot(__hashInt(key), im.capacity);
+    while (im.state[pos] == 1) {
+        pos = __slot(pos + 1, im.capacity);
+    }
+    if (im.state[pos] == 0) {
+        im.used = im.used + 1;
+    }
+    im.keys[pos] = key;
+    im.vals[pos] = val;
+    im.state[pos] = 1;
+    im.count = im.count + 1;
+    return im;
+}
+
+// map::intRemove(im, key) — siler (yoksa etkisiz). Sonucu geri atayin.
+fn intRemove(im: IntMap, key: int): IntMap {
+    var idx: int = __intFind(im, key);
+    if (idx < 0) {
+        return im;
+    }
+    im.state[idx] = 2;
+    im.count = im.count - 1;
+    return im;
+}
+
+// map::intClear(im) — hepsini siler, kapasiteyi korur.
+fn intClear(im: IntMap): IntMap {
+    var i: int = 0;
+    while (i < im.capacity) {
+        im.state[i] = 0;
+        i = i + 1;
+    }
+    im.count = 0;
+    im.used = 0;
+    return im;
+}
+
+// map::intDestroy(im) — heap belleğini serbest birakir.
+fn intDestroy(im: IntMap) {
+    free(im.keys);
+    free(im.vals);
+    free(im.state);
+}
+
+// Gezinme (Map ile ayni sema).
+fn intCells(im: IntMap): int {
+    return im.capacity;
+}
+
+fn intOccupied(im: IntMap, i: int): int {
+    if (i < 0) { return 0; }
+    if (i >= im.capacity) { return 0; }
+    if (im.state[i] == 1) { return 1; }
+    return 0;
+}
+
+fn intKeyAt(im: IntMap, i: int): int {
+    if (intOccupied(im, i) == 0) { return 0; }
+    return im.keys[i];
+}
+
+fn intValAt(im: IntMap, i: int): int {
+    if (intOccupied(im, i) == 0) { return 0; }
+    return im.vals[i];
+}
+
+// map::intForEach(im, f) — her (anahtar, deger) icin f(k, v).
+fn intForEach(im: IntMap, f: fn(int, int): int) {
+    var i: int = 0;
+    while (i < im.capacity) {
+        if (im.state[i] == 1) {
+            f(im.keys[i], im.vals[i]);
+        }
+        i = i + 1;
+    }
+}
+
+// map::intPrint(im) — her cifti "anahtar = deger" basar.
+fn intPrint(im: IntMap) {
+    var i: int = 0;
+    while (i < im.capacity) {
+        if (im.state[i] == 1) {
+            io::out("{} = {}", im.keys[i], im.vals[i]);
+        }
+        i = i + 1;
+    }
+}
+
+// map::intSum(im) — tum degerlerin toplami.
+fn intSum(im: IntMap): int {
+    var total: int = 0;
+    var i: int = 0;
+    while (i < im.capacity) {
+        if (im.state[i] == 1) {
+            total = total + im.vals[i];
+        }
+        i = i + 1;
+    }
+    return total;
+}
+
+// map::intCopy(im) — bagimsiz kopya.
+fn intCopy(im: IntMap): IntMap {
+    var nim: IntMap = intNewCap(im.capacity);
+    var i: int = 0;
+    while (i < im.capacity) {
+        if (im.state[i] == 1) {
+            nim = intSet(nim, im.keys[i], im.vals[i]);
+        }
+        i = i + 1;
+    }
+    return nim;
+}
+
+// map::intMerge(im, oim) — oim'nun ciftlerini im'e ekler (cakismada oim kazanir).
+fn intMerge(im: IntMap, oim: IntMap): IntMap {
+    var i: int = 0;
+    while (i < oim.capacity) {
+        if (oim.state[i] == 1) {
+            im = intSet(im, oim.keys[i], oim.vals[i]);
+        }
+        i = i + 1;
+    }
+    return im;
+}
+
+// map::intInc(im, key, delta) — anahtarin degerini delta artirir (yoksa 0'dan).
+fn intInc(im: IntMap, key: int, delta: int): IntMap {
+    var idx: int = __intFind(im, key);
+    if (idx >= 0) {
+        im.vals[idx] = im.vals[idx] + delta;
+        return im;
+    }
+    return intSet(im, key, delta);
+}
+
+// =====================================================================
+//                    StrMap  (string -> string)   [M37]
+// =====================================================================
+
+fn strNewCap(want: int): StrMap {
+    var sm: StrMap;
+    var cap: int = __pow2(want);
+    sm.keys = alloc(cap * 8);
+    sm.vals = alloc(cap * 8);
+    sm.state = alloc(cap * 8);
+    sm.count = 0;
+    sm.used = 0;
+    sm.capacity = cap;
+    var i: int = 0;
+    while (i < cap) {
+        sm.state[i] = 0;
+        sm.vals[i] = null;
+        i = i + 1;
+    }
+    return sm;
+}
+
+// map::strNew() — bos StrMap.
+fn strNew(): StrMap {
+    return strNewCap(8);
+}
+
+// map::strLen(sm) — anahtar sayisi.
+fn strLen(sm: StrMap): int {
+    return sm.count;
+}
+
+fn __strFind(sm: StrMap, key: string): int {
+    var idx: int = __slot(__hashStr(key), sm.capacity);
+    var probes: int = 0;
+    while (probes < sm.capacity) {
+        var st: int = sm.state[idx];
+        if (st == 0) {
+            return -1;
+        }
+        if (st == 1) {
+            if (sm.keys[idx] == key) {
+                return idx;
+            }
+        }
+        idx = __slot(idx + 1, sm.capacity);
+        probes = probes + 1;
+    }
+    return -1;
+}
+
+// map::strHas(sm, key) — anahtar varsa 1 (degeri null olsa bile).
+fn strHas(sm: StrMap, key: string): int {
+    if (__strFind(sm, key) >= 0) {
+        return 1;
+    }
+    return 0;
+}
+
+// map::strGet(sm, key) — deger; anahtar YOKSA `null`. Kullanim:
+//     var v: string = map::strGet(sm, "ad");
+//     if (v == null) { ... yok ... }
+// Dondurulen string sozlugun KENDI kopyasidir: free etmeyin, sozluk yikilinca
+// (strDestroy) gecersiz olur.
+fn strGet(sm: StrMap, key: string): string {
+    var idx: int = __strFind(sm, key);
+    if (idx < 0) {
+        return null;
+    }
+    return sm.vals[idx];
+}
+
+// map::strGetOr(sm, key, fallback) — anahtar yoksa `fallback`.
+fn strGetOr(sm: StrMap, key: string, fallback: string): string {
+    var idx: int = __strFind(sm, key);
+    if (idx < 0) {
+        return fallback;
+    }
+    return sm.vals[idx];
+}
+
+fn __strRehash(sm: StrMap, want: int): StrMap {
+    var nsm: StrMap = strNewCap(want);
+    var i: int = 0;
+    while (i < sm.capacity) {
+        if (sm.state[i] == 1) {
+            var idx: int = __slot(__hashStr(sm.keys[i]), nsm.capacity);
+            while (nsm.state[idx] != 0) {
+                idx = __slot(idx + 1, nsm.capacity);
+            }
+            nsm.keys[idx] = sm.keys[i];
+            nsm.vals[idx] = sm.vals[i];
+            nsm.state[idx] = 1;
+            nsm.count = nsm.count + 1;
+            nsm.used = nsm.used + 1;
+        }
+        i = i + 1;
+    }
+    free(sm.keys);
+    free(sm.vals);
+    free(sm.state);
+    return nsm;
+}
+
+// map::strSet(sm, key, val) — ekler/gunceller. Anahtar ve deger KOPYALANIR.
+// Sonucu geri atayin: sm = map::strSet(sm, "a", "b");
+fn strSet(sm: StrMap, key: string, val: string): StrMap {
+    var idx: int = __strFind(sm, key);
+    if (idx >= 0) {
+        // Eski degeri serbest birak, yenisinin kopyasini tut.
+        if (sm.vals[idx] != null) {
+            free(sm.vals[idx]);
+        }
+        var nv: string = null;
+        if (val != null) {
+            nv = val + "";
+        }
+        sm.vals[idx] = nv;
+        return sm;
+    }
+    if ((sm.used + 1) * 10 > sm.capacity * 7) {
+        var want: int = sm.capacity;
+        if ((sm.count + 1) * 10 > sm.capacity * 5) {
+            want = sm.capacity * 2;
+        }
+        sm = __strRehash(sm, want);
+    }
+    var pos: int = __slot(__hashStr(key), sm.capacity);
+    while (sm.state[pos] == 1) {
+        pos = __slot(pos + 1, sm.capacity);
+    }
+    if (sm.state[pos] == 0) {
+        sm.used = sm.used + 1;
+    }
+    var kcopy: string = key + "";
+    var vcopy: string = null;
+    if (val != null) {
+        vcopy = val + "";
+    }
+    sm.keys[pos] = kcopy;
+    sm.vals[pos] = vcopy;
+    sm.state[pos] = 1;
+    sm.count = sm.count + 1;
+    return sm;
+}
+
+// map::strRemove(sm, key) — siler (yoksa etkisiz). Sonucu geri atayin.
+fn strRemove(sm: StrMap, key: string): StrMap {
+    var idx: int = __strFind(sm, key);
+    if (idx < 0) {
+        return sm;
+    }
+    free(sm.keys[idx]);
+    if (sm.vals[idx] != null) {
+        free(sm.vals[idx]);
+    }
+    sm.vals[idx] = null;
+    sm.state[idx] = 2;
+    sm.count = sm.count - 1;
+    return sm;
+}
+
+// map::strDestroy(sm) — tum heap belleğini serbest birakir.
+fn strDestroy(sm: StrMap) {
+    var i: int = 0;
+    while (i < sm.capacity) {
+        if (sm.state[i] == 1) {
+            free(sm.keys[i]);
+            if (sm.vals[i] != null) {
+                free(sm.vals[i]);
+            }
+        }
+        i = i + 1;
+    }
+    free(sm.keys);
+    free(sm.vals);
+    free(sm.state);
+}
+
+// map::strForEach(sm, f) — her (anahtar, deger) icin f(k, v); v null olabilir.
+fn strForEach(sm: StrMap, f: fn(string, string): int) {
+    var i: int = 0;
+    while (i < sm.capacity) {
+        if (sm.state[i] == 1) {
+            f(sm.keys[i], sm.vals[i]);
+        }
+        i = i + 1;
+    }
+}
+
+// map::strPrint(sm) — her cifti "anahtar = deger" basar (null -> (null)).
+fn strPrint(sm: StrMap) {
+    var i: int = 0;
+    while (i < sm.capacity) {
+        if (sm.state[i] == 1) {
+            io::out("{} = {}", sm.keys[i], sm.vals[i]);
+        }
+        i = i + 1;
+    }
+}

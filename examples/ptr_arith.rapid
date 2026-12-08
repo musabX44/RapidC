@@ -1,0 +1,28 @@
+// M26-pointer-arithmetic: C-style scaled pointer arithmetic and indexing on
+// T*. (M35 update: this used to seed its pointer from a fixed-size `int[]`
+// local; that type was removed from the core, so it now allocates directly
+// via alloc() instead — the pointer-arithmetic behavior being demonstrated
+// is unchanged.)
+fn main() {
+    var a: int* = alloc(5 * 8);
+    a[0] = 10; a[1] = 20; a[2] = 30; a[3] = 40; a[4] = 50;
+    var p: int* = &a[0];
+    io::out(p[1]);        // 20
+    io::out(*(p + 1));    // 20 (scaled by sizeof(int))
+    io::out(*(2 + p));    // 30 (commutative: int + T*)
+    var q: int* = p + 3;
+    io::out(*q);          // 40
+    io::out(q - p);       // 3 (element difference, not byte)
+    p++;                                  // p now points at a[1]
+    io::out(*p);          // 20 (scaled ++ on int*)
+    p = &a[0];                            // reset p to a[0]
+    p[2] = 300;
+    io::out(a[2]);        // 300 (write through p[i])
+
+    var b: byte = 97;
+    var bp: byte* = &b;
+    var cp: byte* = bp + 2;
+    io::out(cp - bp);     // 2 (sizeof(byte) == 1, so byte offsets == elements)
+
+    free(a);
+}

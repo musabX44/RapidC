@@ -1,0 +1,7 @@
+// M35: RENAME'li variadic keyword (myprintf -> C printf), aliasli.
+// Beklenen: r 5|myprintf burada metin|
+use "lib_kwv.rapid" as l;
+fn main() {
+    io::out("myprintf burada metin");
+    l::myprintf("r %ld\n", 5);
+}

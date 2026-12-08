@@ -1,0 +1,17 @@
+// M35-arraylib: temel array:: kutuphanesi testi (new/get/set/len/push/sum).
+// Beklenen cikti: 20 | 4 | 5 | 164   (M36: 64 yazıyordu, dogrusu 164: 10+20+5+30+99)
+use "../std/array.rapid" as array;
+
+fn main() {
+    var a: array::Array = array::new(4);
+    array::set(a, 0, 10);
+    array::set(a, 1, 20);
+    array::set(a, 2, 5);
+    array::set(a, 3, 30);
+    io::out(array::get(a, 1));
+    io::out(array::len(a));
+    a = array::push(a, 99);
+    io::out(array::len(a));
+    io::out(array::sum(a));
+    array::destroy(a);
+}

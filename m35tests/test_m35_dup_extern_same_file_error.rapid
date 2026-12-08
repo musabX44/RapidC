@@ -1,0 +1,4 @@
+// Beklenen: semantic error (redeclaration). Negatif test - elle yazilmis cift extern dedupe ile yutulmamali.
+extern fn strlen(s: string): int;
+extern fn strlen(s: string): int;
+fn main() { io::out(strlen("abc")); }

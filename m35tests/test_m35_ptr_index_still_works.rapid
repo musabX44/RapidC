@@ -1,0 +1,23 @@
+// M35 regression guard: T*[i] pointer indexing (built on alloc(), unrelated
+// to the removed fixed-size array type) must keep working exactly as
+// before. Expected output: 20 20 30 40 3 20 300
+fn main() {
+    var p: int* = alloc(5 * 8);
+    p[0] = 10;
+    p[1] = 20;
+    p[2] = 30;
+    p[3] = 40;
+    p[4] = 50;
+    io::out(p[1]);
+    io::out(*(p + 1));
+    io::out(*(2 + p));
+    var q: int* = p + 3;
+    io::out(*q);
+    io::out(q - p);
+    p++;
+    io::out(*p);
+    p = p - 1;
+    p[2] = 300;
+    io::out(p[2]);
+    free(p);
+}

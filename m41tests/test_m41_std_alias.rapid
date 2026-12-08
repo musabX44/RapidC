@@ -1,0 +1,5 @@
+// Acik takma ad: normal aliasli import (oneksiz erisim YOK)
+use "../std/std.rapid" as s;
+fn main() {
+    io::out(s::toInt("5") + s::len("ab"));   // 7
+}

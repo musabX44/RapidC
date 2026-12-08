@@ -1,0 +1,1 @@
+keyword myprintf(fmt: string, ...): int => extern "printf";

@@ -1,0 +1,86 @@
+// M35-maplib: API kapsami — anahtar kopyalama, bos anahtar, copy/merge/clear,
+// forEach/print, IntMap. Beklenen cikti (| ile ayrilmis):
+// 5|1|2|2|77|3|2|1|999|0|1000|5|4|only=42|only = 42|0|0|1|-3:30|5:50|50|0|30|8|0
+// (IntMap forEach sirasi garanti degildir; -3:30 / 5:50 sirasi degisebilir.)
+use "../std/map.rapid" as map;
+
+keyword rawFree(s: string): void => extern "rapidc_free";
+
+fn showPair(k: string, v: int): int {
+    io::out("{}={}", k, v);
+    return 0;
+}
+fn showInt(k: int, v: int): int {
+    io::out("{}:{}", k, v);
+    return 0;
+}
+
+fn main() {
+    // --- 1) ANAHTAR KOPYALANIYOR MU? Cagiran kendi string'ini free ediyor. ---
+    var m: map::Map = map::new();
+    var tmp: string = "ab" + "cd";
+    m = map::set(m, tmp, 5);
+    rawFree(tmp);                       // cagiranin kopyasi gitti
+    var again: string = "abc" + "d";    // ayni icerik, FARKLI pointer
+    io::out(map::get(m, again));        // 5 bekleniyor (icerik esitligi + kopya)
+    io::out(map::has(m, "abcd"));       // 1
+
+    // --- 2) Pointer kimligi != icerik: farkli pointer, ayni icerik ---
+    m = map::set(m, "x" + "y", 1);
+    m = map::set(m, "xy", 2);           // AYNI anahtar -> guncelleme, yeni girdi degil
+    io::out(map::len(m));               // 2  (abcd, xy)
+    io::out(map::get(m, "xy"));         // 2
+
+    // --- 3) bos string anahtar ---
+    m = map::set(m, "", 77);
+    io::out(map::get(m, ""));           // 77
+    io::out(map::len(m));               // 3
+
+    // --- 4) copy bagimsiz mi ---
+    var c: map::Map = map::copy(m);
+    c = map::set(c, "xy", 999);
+    c = map::remove(c, "abcd");
+    io::out(map::get(m, "xy"));         // 2   (orijinal etkilenmedi)
+    io::out(map::has(m, "abcd"));       // 1
+    io::out(map::get(c, "xy"));         // 999
+    io::out(map::has(c, "abcd"));       // 0
+
+    // --- 5) merge (cakismada 2. arguman kazanir) ---
+    var m2: map::Map = map::new();
+    m2 = map::set(m2, "xy", 1000);
+    m2 = map::set(m2, "new", 5);
+    m = map::merge(m, m2);
+    io::out(map::get(m, "xy"));         // 1000
+    io::out(map::get(m, "new"));        // 5
+    io::out(map::len(m));               // 4
+
+    // --- 6) forEach ---
+    var t: map::Map = map::new();
+    t = map::set(t, "only", 42);
+    map::forEach(t, showPair);          // only=42
+    map::print(t);                      // only = 42
+
+    // --- 7) clear sonrasi tekrar kullanilabilir ---
+    t = map::clear(t);
+    io::out(map::len(t));               // 0
+    io::out(map::has(t, "only"));       // 0
+    t = map::set(t, "again", 1);
+    io::out(map::get(t, "again"));      // 1
+
+    // --- 8) IntMap forEach/print/copy/merge/clear ---
+    var im: map::IntMap = map::intNew();
+    im = map::intSet(im, 5, 50);
+    im = map::intSet(im, 0 - 3, 30);
+    map::intForEach(im, showInt);       // sira garantisi yok
+    var ic: map::IntMap = map::intCopy(im);
+    ic = map::intSet(ic, 5, 0);
+    io::out(map::intGet(im, 5));        // 50
+    io::out(map::intGet(ic, 5));        // 0
+    io::out(map::intGet(im, 0 - 3));    // 30
+    io::out(map::intGetOr(im, 12345, 8)); // 8
+    ic = map::intClear(ic);
+    io::out(map::intLen(ic));           // 0
+
+    map::destroy(m); map::destroy(m2); map::destroy(c); map::destroy(t);
+    map::intDestroy(im); map::intDestroy(ic);
+}

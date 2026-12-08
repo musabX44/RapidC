@@ -1,0 +1,34 @@
+struct Matrix {
+    
+    rows: int;
+    cols: int;
+    data: double*;
+
+}
+
+fn matrixCreate(rows: int, cols: int): Matrix {
+    
+   var m: Matrix;
+    m.rows = rows;
+    m.cols = cols;
+    m.data = alloc(rows * cols * 8);
+    return m;
+
+}
+
+
+fn matrixSet(m: Matrix, row: int, col: int, value: double) {
+    var index: int = row * m.cols + col;
+    *(m.data + index) = value;
+}
+
+fn main() {
+    var a: Matrix = matrixCreate(2, 3);
+
+    matrixSet(a, 0, 0, 10.0);
+    matrixSet(a, 0, 1, 20.0);
+    matrixSet(a, 0, 2, 30.0);
+    matrixSet(a, 1, 0, 40.0);
+    matrixSet(a, 1, 1, 50.0);
+    matrixSet(a, 1, 2, 60.0);
+}

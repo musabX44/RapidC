@@ -1,0 +1,25 @@
+// M37: `null` bir string olarak kullanilabilir (bildirim, atama, alan, arguman,
+// return) ve `== null` / `!= null` ile denetlenir.
+// Beklenen cikti: 1|1|0|1|1|1|1
+struct Person { name: string; age: int; }
+
+fn describe(s: string): int {
+    if (s == null) { return 0; }
+    return 1;
+}
+fn none(): string { return null; }
+
+fn main() {
+    var a: string = null;              // bildirim
+    var b: string = "x";
+    if (a == null) { io::out(1); } else { io::out(0); }      // 1
+    if (null != b) { io::out(1); } else { io::out(0); }      // 1  (null solda)
+    b = null;                                                 // atama
+    if (b != null) { io::out(1); } else { io::out(0); }      // 0
+    io::out(describe("hi"));           // 1  (arguman: gercek string)
+    io::out(1 - describe(null));       // 1  (arguman: null)
+    var p: Person;
+    p.name = null;                     // struct alani
+    if (p.name == null) { io::out(1); } else { io::out(0); } // 1
+    if (none() == null) { io::out(1); } else { io::out(0); } // 1  (return null)
+}

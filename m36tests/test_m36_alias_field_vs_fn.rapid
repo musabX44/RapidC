@@ -1,0 +1,10 @@
+// M36: dosyada `fn count`/`fn cap` varken, struct ALANLARI (ozellikle `;`
+// sonrasi gelenler) mangle edilmemeli. Beklenen cikti: 5 | 9 | 5 | 9
+use "lib_m36_field_vs_fn.rapid" as L;
+fn main() {
+    var q: L::Box = L::make();
+    io::out(L::count(q));
+    io::out(L::cap(q));
+    io::out(q.count);
+    io::out(q.cap);
+}

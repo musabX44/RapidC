@@ -1,0 +1,1 @@
+extern fn strlen(x: string): int;

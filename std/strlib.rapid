@@ -1,0 +1,7 @@
+keyword memcpy(dst: string, src: string, n: int): string => extern "memcpy";
+keyword memset(dst: string, c: int, n: int): string => extern "memset";
+keyword strlen(s: string): int => extern "strlen";
+keyword strcmp(a: string, b: string): int => extern "strcmp";
+keyword strcpy(dest: string, src: string): string => extern "strcpy";
+keyword strcat(dest: string, src: string): string => extern "strcat";
+keyword malloc(size: int): string => extern "malloc";

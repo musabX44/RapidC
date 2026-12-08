@@ -1,0 +1,36 @@
+use "../std/map.rapid" as map;
+
+fn next(x: int): int { return (x * 1103515245 + 12345) % 2147483648; }
+
+fn main() {
+    var im: map::IntMap = map::intNew();
+    var seed: int = 11;
+    var step: int = 0;
+    while (step < 20000) {
+        seed = next(seed);
+        var r: int = seed % 100;
+        seed = next(seed);
+        var kk: int = (seed % 700) - 350;      // NEGATIF anahtarlar da var
+        seed = next(seed);
+        var v: int = (seed % 2001) - 1000;
+        if (r < 55) {
+            im = map::intSet(im, kk, v);
+        } else if (r < 80) {
+            im = map::intRemove(im, kk);
+        } else if (r < 90) {
+            im = map::intInc(im, kk, (v % 5 + 5) % 5 + 1);
+        } else {
+            map::intGet(im, kk);
+        }
+        step = step + 1;
+    }
+    io::out(map::intLen(im));
+    io::out(map::intSum(im));
+    var i: int = 0 - 350;
+    while (i < 350) {
+        io::out(map::intHas(im, i));
+        io::out(map::intGet(im, i));
+        i = i + 1;
+    }
+    map::intDestroy(im);
+}

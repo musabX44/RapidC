@@ -1,0 +1,18 @@
+// keyword rename (memCopy -> C `memcpy`) + pointer donen efn forwarding.
+// Beklenen: 1|2|3
+keyword memCopy(dst: int *, src: int *, n: int): int * => extern "memcpy";
+efn memCopy2(dst: int *, src: int *, n: int) => memCopy(dst, src, n);
+
+fn main() {
+    var a: int * = alloc(24);
+    var b: int * = alloc(24);
+    *a = 1;
+    *(a + 1) = 2;
+    *(a + 2) = 3;
+    memCopy2(b, a, 24);
+    io::out(*b);
+    io::out(*(b + 1));
+    io::out(*(b + 2));
+    free(a);
+    free(b);
+}

@@ -1,0 +1,10 @@
+// M42: semantic hata mesaji dosya:satir icermeli.
+// EXPECT-ERROR: test_m42_sem_line_error.rapid:8: semantic error: undefined identifier: y
+// EXPECT-ERROR: test_m42_sem_line_error.rapid:9: semantic error: type mismatch in declaration: z
+fn main() {
+    var x: int = 1;
+    io::out(x);
+
+    io::out(y);
+    var z: int = "metin";
+}
