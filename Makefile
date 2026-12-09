@@ -11,7 +11,12 @@ CFLAGS = -Wall -Wextra -g -Isrc
 OWN_CFLAGS = $(CFLAGS) -Werror
 SRC = src
 
-all: rapidc runtime.o
+MUSL_CC ?= musl-gcc
+
+# runtime-musl.o: -target musl icin (statik musl). musl-gcc yoksa atlanir.
+MUSL_RUNTIME = $(if $(shell command -v $(MUSL_CC) 2>/dev/null),runtime-musl.o)
+
+all: rapidc runtime.o $(MUSL_RUNTIME)
 
 $(SRC)/lexer.yy.c: $(SRC)/lexer.l $(SRC)/parser.tab.h
 	flex -o $(SRC)/lexer.yy.c $(SRC)/lexer.l
@@ -61,6 +66,13 @@ rapidc: main.o ast.o semantic.o codegen.o var_struct_map.o module.o ffi_check.o 
 # libc/libm imports only those helpers needed, e.g. pow/powf).
 runtime.o: $(SRC)/runtime.c
 	$(CC) $(OWN_CFLAGS) -ffunction-sections -fdata-sections -c -o runtime.o $(SRC)/runtime.c -lm
+
+# Musl modu testi: run_tests.sh her derlemeye -target musl ekler (musl-gcc gerekir).
+test-musl: all
+	RAPIDC_TARGET=musl bash run_tests.sh
+
+runtime-musl.o: $(SRC)/runtime.c
+	$(MUSL_CC) $(OWN_CFLAGS) -ffunction-sections -fdata-sections -c -o runtime-musl.o $(SRC)/runtime.c -lm
 
 test: all
 	./run_tests.sh

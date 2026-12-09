@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <errno.h>
+#include <fcntl.h>
 
 extern FILE *yyin;
 int yyparse(void);
@@ -41,6 +42,19 @@ void compiler_reset(void) {
 
 /* M5: directory containing the running rapidc executable, so runtime.o can
    be located regardless of the caller's current working directory. */
+/* musl hedefi (-target musl): cc yerine musl-gcc -static, runtime-musl.o,
+   ayrı shim .o adları. Ortam değişkeni RAPIDC_MUSL_CC ile derleyici değiştirilebilir. */
+static int g_target_musl = 0;
+/* komut satirindaki -l<name> isimleri (musl on kontrolu icin) */
+static const char *g_cli_libs[64];
+static int g_cli_lib_n = 0;
+
+static const char *target_cc(void) {
+    if (!g_target_musl) return "cc";
+    const char *env = getenv("RAPIDC_MUSL_CC");
+    return (env && *env) ? env : "musl-gcc";
+}
+
 static void get_exe_dir(char *buf, size_t bufsz) {
     char path[PATH_MAX];
     ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
@@ -192,6 +206,12 @@ static int run_argv(Argv *a) {
 /* Creates a unique, unpredictable, 0600 temp file (mkstemp) instead of the
    old guessable /tmp/rapidc_<pid>.* names, which another local user could
    pre-create as a symlink. */
+/* -target musl icin: derleyici calistirilabilir mi (yol veya PATH adi). */
+static int target_tool_available(const char *cc) {
+    if (strchr(cc, '/')) return access(cc, X_OK) == 0;
+    return command_exists_on_path(cc);
+}
+
 static int make_tmp(char *buf, size_t bufsz, const char *suffix) {
     /* the suffix matters: cc decides "this is assembly" from the .s extension */
     snprintf(buf, bufsz, "/tmp/rapidc_XXXXXX%s", suffix);
@@ -204,6 +224,42 @@ static int make_tmp(char *buf, size_t bufsz, const char *suffix) {
     return 1;
 }
 
+/* -target musl icin: -l<name> gercekten statik olarak baglanabiliyor mu?
+   -print-file-name musl dizinlerini bilmez (glibc yollarini doner), bu yuzden
+   gercek bir baglama denemesi yapilir: bos bir C programi -static -l<name>
+   ile derlenir. name valid_lib_name() ile dogrulanmis olmali; argv dizisi
+   kullanilir, kabuk yok. */
+static int musl_lib_links(const char *cc, const char *name) {
+    char src[PATH_MAX], out[PATH_MAX];
+    if (!make_tmp(src, sizeof(src), ".c")) return 0;
+    if (!make_tmp(out, sizeof(out), ".bin")) { unlink(src); return 0; }
+    FILE *f = fopen(src, "w");
+    if (!f) { unlink(src); unlink(out); return 0; }
+    fputs("int main(void) { return 0; }\n", f);
+    fclose(f);
+    Argv a = {0};
+    argv_push(&a, cc);
+    argv_push(&a, "-static");
+    argv_push(&a, "-no-pie");
+    argv_push(&a, src);
+    argv_push_lib(&a, name);
+    argv_push(&a, "-o");
+    argv_push_path(&a, out);
+    /* Deneme sessiz olsun: bagilayicinin hata/uyari satirlari yerine, asagida
+       verilecek acik mesaj gorunsun. stderr gecici olarak /dev/null'a yonlenir. */
+    fflush(stderr);
+    int saved_err = dup(2);
+    int devnull = open("/dev/null", O_WRONLY);
+    if (devnull >= 0) { dup2(devnull, 2); close(devnull); }
+    int rc = run_argv(&a);
+    fflush(stderr);
+    if (saved_err >= 0) { dup2(saved_err, 2); close(saved_err); }
+    argv_free(&a);
+    unlink(src);
+    unlink(out);
+    return rc == 0;
+}
+
 int main(int argc, char **argv) {
     /* Opt-in, zero-cost unless RAPIDC_DIAG_DEBUG is set -- catches
        diag.h's DIAG_HELP_TABLE going stale against semantic.c's actual
@@ -212,7 +268,7 @@ int main(int argc, char **argv) {
     semantic_diag_selfcheck(NULL);
 
     if (argc < 2) {
-        fprintf(stderr, "usage: rapidc <input.rapid> [-o output] [-nostd] [-allow-shim]\n");
+        fprintf(stderr, "usage: rapidc <input.rapid> [-o output] [-nostd] [-allow-shim] [-target musl]\n");
         return 1;
     }
 
@@ -234,6 +290,7 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "rapidc: invalid library name for -l: '%s'\n", name);
                 return 1;
             }
+            if (g_cli_lib_n < 64) g_cli_libs[g_cli_lib_n++] = name;
             argv_push_lib(&extra, name);
         } else if (strcmp(argv[i], "-nostd") == 0) {
             module_set_auto_std(0); /* M41: std/std.rapid otomatik dahil edilmesin */
@@ -241,6 +298,16 @@ int main(int argc, char **argv) {
             module_set_allow_shim(1); /* guvenlik sertlestirmesi: bkz. module.h */
         } else if (strcmp(argv[i], "-obj") == 0 && i + 1 < argc) {
             argv_push_path(&extra, argv[++i]);
+        } else if (strcmp(argv[i], "-target") == 0 && i + 1 < argc) {
+            const char *t = argv[++i];
+            if (strcmp(t, "musl") == 0) {
+                g_target_musl = 1;   /* statik musl ikili (Ranix vb.) */
+            } else if (strcmp(t, "gnu") == 0) {
+                g_target_musl = 0;   /* varsayılan: cc, dinamik glibc */
+            } else {
+                fprintf(stderr, "rapidc: unknown -target '%s' (musl|gnu)\n", t);
+                return 1;
+            }
         } else {
             input_path = argv[i];
         }
@@ -357,6 +424,56 @@ int main(int argc, char **argv) {
        trying to distinguish exit codes after the fact (a real qbe IL
        rejection also exits non-zero, with no reliable way to tell the
        two apart from the wait status alone). */
+    if (g_target_musl) {
+        /* -target musl on kontrolleri: derleyici, runtime-musl.o ve her
+           baglanan kutuphanenin statik arsivi. Eksikse linker'in ham hatasi
+           yerine ne yapilacagini soyleyen bir mesaj verilir. */
+        const char *mcc = target_cc();
+        char mexe[PATH_MAX];
+        get_exe_dir(mexe, sizeof(mexe));
+        char mrt[PATH_MAX + 32];
+        snprintf(mrt, sizeof(mrt), "%s/runtime-musl.o", mexe);
+        const char *why = NULL;
+        if (!target_tool_available(mcc)) {
+            fprintf(stderr, "rapidc: -target musl: '%s' bulunamadi.\n"
+                "  musl-gcc kurun (Debian/Ubuntu: apt install musl-tools)\n"
+                "  veya RAPIDC_MUSL_CC ile derleyicinin yolunu verin.\n", mcc);
+            why = "cc";
+        } else if (access(mrt, R_OK) != 0) {
+            fprintf(stderr, "rapidc: -target musl: runtime-musl.o bulunamadi (%s).\n"
+                "  'make' ile derleyin (musl-gcc gerekir).\n", mrt);
+            why = "rt";
+        } else {
+            /* Ad, kabuk komutuna (popen) girmeden ONCE dogrulanir: musl_lib_links
+               bir kabuk kullanir, dolayisiyla yalnizca guvenli karakterli adlar gecer. */
+            for (LinkLib *lib = g_program.link_libs; lib && !why; lib = lib->next) {
+                if (!valid_lib_name(lib->name)) {
+                    fprintf(stderr, "rapidc: invalid library name in link directive: '%s'\n", lib->name);
+                    why = "name";
+                } else if (!musl_lib_links(mcc, lib->name)) {
+                    fprintf(stderr, "rapidc: -target musl: lib%s.a statik olarak bulunamadi.\n"
+                        "  Bu kutuphane musl hedefinde desteklenmiyor (ornek: std/net.rapid, ffi/sqlite3.rapid).\n",
+                        lib->name);
+                    why = "lib";
+                }
+            }
+            for (int i = 0; i < g_cli_lib_n && !why; i++) {
+                if (!valid_lib_name(g_cli_libs[i])) {
+                    fprintf(stderr, "rapidc: invalid library name for -l: '%s'\n", g_cli_libs[i]);
+                    why = "name";
+                } else if (!musl_lib_links(mcc, g_cli_libs[i])) {
+                    fprintf(stderr, "rapidc: -target musl: lib%s.a statik olarak bulunamadi.\n", g_cli_libs[i]);
+                    why = "lib";
+                }
+            }
+        }
+        if (why) {
+            unlink(il_path);
+            unlink(asm_path);
+            return 1;
+        }
+    }
+
     if (!command_exists_on_path("qbe")) {
         fprintf(stderr,
             "rapidc: qbe backend failed: binary not found\n"
@@ -392,7 +509,8 @@ int main(int argc, char **argv) {
     char exe_dir[PATH_MAX];
     get_exe_dir(exe_dir, sizeof(exe_dir));
     char runtime_path[PATH_MAX + 32];
-    snprintf(runtime_path, sizeof(runtime_path), "%s/runtime.o", exe_dir);
+    snprintf(runtime_path, sizeof(runtime_path), "%s/%s", exe_dir,
+             g_target_musl ? "runtime-musl.o" : "runtime.o");
 
     /* M31: `shim "path.c";` directives collected during module resolution
        (module.c's scan_shim_decls) become compiled `.o` files added to the
@@ -411,8 +529,9 @@ int main(int argc, char **argv) {
        so rapidc compiles them itself, on demand, right here. */
     Argv shim_objs = {0};
     for (LinkObj *obj = g_program.link_objs; obj; obj = obj->next) {
-        char obj_path[PATH_MAX + 4];
-        snprintf(obj_path, sizeof(obj_path), "%s.o", obj->path);
+        char obj_path[PATH_MAX + 12];
+        snprintf(obj_path, sizeof(obj_path), "%s%s.o", obj->path,
+                 g_target_musl ? ".musl" : "");
 
         struct stat src_st, obj_st;
         int need_build = 1;
@@ -422,7 +541,16 @@ int main(int argc, char **argv) {
 
         if (need_build) {
             Argv sc = {0};
-            argv_push(&sc, "cc");
+            argv_push(&sc, target_cc());
+            if (g_target_musl) {
+                /* musl-gcc kendi basliklarini once arar; sistem basliklari
+                   (curl/curl.h, sqlite3.h, asm/... basliklari) ancak sonra, idirafter
+                   ile gelir. Boylece gnu cc ile ayni basliklar bulunur. */
+                argv_push(&sc, "-idirafter");
+                argv_push(&sc, "/usr/include");
+                argv_push(&sc, "-idirafter");
+                argv_push(&sc, "/usr/include/x86_64-linux-gnu");
+            }
             argv_push(&sc, "-c");
             argv_push(&sc, "-o");
             argv_push(&sc, obj_path);
@@ -461,7 +589,8 @@ int main(int argc, char **argv) {
        used `link "m";` — appended last (after any link_flags/-l<name>
        directives) same -l-after-consumers convention as those. */
     Argv cc = {0};
-    argv_push(&cc, "cc");
+    argv_push(&cc, target_cc());
+    if (g_target_musl) argv_push(&cc, "-static");
     argv_push(&cc, "-no-pie");
     argv_push(&cc, asm_path);
     argv_push(&cc, runtime_path);

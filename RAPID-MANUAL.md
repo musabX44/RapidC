@@ -1,16 +1,14 @@
 # Rapid! Dil Referansı
 
-Bu belge `rapidc` derleyicisinin desteklediği **Rapid!** dilinin baştan
-sona, konuya göre organize edilmiş bir referansıdır (milestone kayıtları
-için `README.md`, FFI detayları için `FFI-MANUAL.md`'ye bakın — orada aynı
-bilginin çoğu, geliştirme sırasına göre dağınık şekilde bulunur; bu belge
-onun yerine dile göre gruplanmış tek bir kaynak olmayı amaçlar).
+Bu belge `rapidc` derleyicisinin güncel durumunu anlatır. Her tam programı
+(`fn main` içeren) bu derleyiciyle derleyip doğruladık; örneklerde yazılı çıktılar
+gerçek çalıştırmadan alınmıştır. Dile eklenen özelliklerin geçmişi için `README.md`'ye
+bakın; FFI ayrıntıları için `FFI-MANUAL.md`, musl hedefi için `MUSL.md`.
 
-Rapid!, statik tipli, derlenip native x86-64 Linux ELF ikili dosyası
-üreten küçük bir sistem programlama dilidir:
+Derleme hattı:
 
 ```
-.rapid → Flex (lexer) → Bison (parser) → AST → Semantic Check → QBE IL → qbe → as/ld (cc üzerinden) → ELF64
+.rapid → lexer (flex) → parser (bison) → AST → semantic → QBE IL → qbe → cc → ELF64
 ```
 
 ## İçindekiler
@@ -18,682 +16,693 @@ Rapid!, statik tipli, derlenip native x86-64 Linux ELF ikili dosyası
 1. [Hızlı başlangıç](#1-hızlı-başlangıç)
 2. [Sözdizimi temelleri](#2-sözdizimi-temelleri)
 3. [Tipler](#3-tipler)
-4. [Değişkenler ve sabitler](#4-değişkenler-ve-sabitler)
-5. [Operatörler](#5-operatörler)
-6. [Kontrol akışı](#6-kontrol-akışı)
-7. [Fonksiyonlar](#7-fonksiyonlar)
-8. [Diziler ve listeler](#8-diziler-ve-listeler)
-9. [String'ler](#9-stringler)
-10. [Struct'lar](#10-structlar)
-11. [Enum'lar](#11-enumlar)
-12. [İşaretçiler (pointer)](#12-işaretçiler-pointer)
-13. [`io::` — girdi/çıktı](#13-io--girdiçıktı)
-14. [Sistem programlama primitifleri](#14-sistem-programlama-primitifleri)
-15. [Modüller (`use`)](#15-modüller-use)
-16. [FFI — dış fonksiyonlar](#16-ffi--dış-fonksiyonlar)
-17. [Hata mesajları](#17-hata-mesajları)
-18. [Bilinen sınırlar](#18-bilinen-sınırlar)
+4. [Değişkenler](#4-değişkenler)
+5. [Literaller](#5-literaller)
+6. [Operatörler](#6-operatörler)
+7. [Kontrol akışı](#7-kontrol-akışı)
+8. [Fonksiyonlar](#8-fonksiyonlar)
+9. [Diziler ve listeler](#9-diziler-ve-listeler)
+10. [String'ler](#10-stringler)
+11. [Struct'lar](#11-structlar)
+12. [Enum'lar](#12-enumlar)
+13. [İşaretçiler](#13-işaretçiler)
+14. [io:: girdi/çıktı](#14-io-girdiçıktı)
+15. [Sistem programlama](#15-sistem-programlama)
+16. [Modüller (use)](#16-modüller-use)
+17. [FFI](#17-ffi)
+18. [Standart kütüphane](#18-standart-kütüphane)
+19. [Hata yönetimi](#19-hata-yönetimi)
+20. [Derleyici bayrakları ve hedefler](#20-derleyici-bayrakları-ve-hedefler)
+21. [Hata mesajları](#21-hata-mesajları)
+22. [Bilinen sınırlar](#22-bilinen-sınırlar)
 
 ---
 
 ## 1. Hızlı başlangıç
 
-**Gereksinimler:** flex, bison, [qbe](https://c9x.me/compile/), cc/gcc, make.
+Gereksinimler: `flex`, `bison`, `make`, `cc`, ve `qbe` (kaynaktan derlenir; apt'ta yoktur).
 
 ```sh
-apt-get install flex bison gcc make   # qbe kaynaktan derlenmeli, apt'ta yok
-make
+make                              # rapidc ve runtime.o
 ./rapidc program.rapid -o program
 ./program
 ```
 
-En küçük geçerli program:
+En küçük program:
 
-```
+```rapid
 fn main() {
     io::out("Merhaba, Rapid!");
-    return;
 }
 ```
 
-Her programda tam olarak bir `main` fonksiyonu olmalıdır (parametresiz,
-`void`).
+Her programda tam olarak bir `main` olmalıdır (parametresiz, dönüş tipi yok).
 
 ---
 
 ## 2. Sözdizimi temelleri
 
-- Yorumlar: yalnızca tek satır, `// ...`.
-- Her statement `;` ile biter (blok gövdeleri `{ }` hariç).
-- Blok scoping: `if`/`while`/`for`/`do-while` gövdesinde deklare edilen
-  `var`/`const` bloktan çıkınca görünmez.
-- Tanımlar (fonksiyon, struct, enum) yalnızca **üst düzeyde** yapılabilir;
-  iç içe fonksiyon/struct/enum yoktur.
-- Tanımlayıcılar (`IDENT`): `[a-zA-Z_][a-zA-Z0-9_]*`.
-- Anahtar kelimeler (rezerve, tanımlayıcı olarak kullanılamaz):
-  ```
-  extern link shim efn fn var const return void null true false
-  int bool string byte char int8 int16 int32 int64
-  uint8 uint16 uint32 uint64 float double
-  struct enum list if else while do for in break continue
-  switch case default use as private io
-  ```
-  Ayrıca derleyici tarafından reserve edilmiş (fonksiyon olarak yeniden
-  tanımlanamaz) top-level isimler: `push`, `alloc`, `free`. (`len`, `listCopy`,
-  `syscall`, `toInt`, `toString`, `toFloat`, `toDouble` M41'den itibaren
-  `std/std.rapid` kütüphanesindedir; bkz. §19.)
+- **Yorumlar:** yalnızca satır yorumu `// ...`. `/* ... */` yoktur.
+- **Noktalı virgül:** her deyim `;` ile biter. Blok gövdeleri (`{ }`) hariç.
+- **Üst düzey öğeler:** `fn`, `efn`, `struct`, `enum`, `use`, `extern fn`, `link`, `shim`. Üst düzeyde `const` ve `var` yoktur; sabitler ve değişkenler yalnızca fonksiyon gövdesinde tanımlanır.
+- **Kapsam:** blok (`{ }`) içinde tanımlanan değişken o blok dışında görünmez. `for` ve `for-in`'in başlık değişkeni döngüye özeldir.
+- **İç içe tanım yoktur:** fonksiyon, struct veya enum başka bir fonksiyonun içinde tanımlanamaz.
+- **Tanımlayıcılar:** `[a-zA-Z_][a-zA-Z0-9_]*`.
+
+Ayrılmış (anahtar) kelimeler:
+
+```
+extern link shim efn fn var const return void null true false
+int bool string byte char
+int8 int16 int32 int64 uint8 uint16 uint32 uint64 float double
+struct enum list if else while do for in break continue
+switch case default use as private io try catch fail
+```
+
+`error::Ad` biçimi hata adlarına aittir. `keyword` yalnızca FFI direktifi olarak
+metin genişletmesinde işlenir (bkz. §17).
 
 ---
 
 ## 3. Tipler
 
-| Tip | Genişlik | Açıklama |
-|---|---|---|
-| `int` | 64-bit işaretli | varsayılan tamsayı tipi |
-| `byte` | 8-bit işaretsiz | `char` bunun bir alias'ıdır |
-| `int8`/`int16`/`int32`/`int64` | 8/16/32/64-bit işaretli | |
-| `uint8`/`uint16`/`uint32`/`uint64` | 8/16/32/64-bit işaretsiz | |
-| `float` | 32-bit IEEE-754 | |
-| `double` | 64-bit IEEE-754 | ondalıklı literal (`3.14`) tek başına buna varsayılır |
-| `bool` | — | `true` / `false` |
-| `string` | — | heap'te ham `char*` |
-| `void` | — | yalnızca fonksiyon dönüş tipi olarak |
-| `T[]` (`int[]`, `byte[]`, `int16[]`, `int32[]`, `int64[]`, `float[]`, `double[]`, …) | — | sabit boyutlu (stack'te) dizi — `T` herhangi bir skaler tiptir |
-| `list<int>` / `list<byte>` | — | heap'te büyüyebilen dinamik dizi |
-| `T*` | — | işaretçi (herhangi bir `base_type`'a, `void*` hariç) |
-| `T**` | — | işaretçiye işaretçi (yalnızca bu derinliğe kadar) |
-| `fn(T1, T2, ...): Tret` | — | fonksiyon değeri (closure yok) |
-| `struct AdıX` / `enum AdıX` | — | kullanıcı tanımlı |
+| Tip | Açıklama |
+|---|---|
+| `int` | 64-bit işaretli tamsayı (varsayılan) |
+| `byte` | 8-bit işaretsiz; `char` bunun eş adıdır |
+| `int8`, `int16`, `int32`, `int64` | işaretli tamsayılar |
+| `uint8`, `uint16`, `uint32`, `uint64` | işaretsiz tamsayılar |
+| `float` | 32-bit kayan nokta |
+| `double` | 64-bit kayan nokta |
+| `bool` | `true` / `false` (`io::out` ile basılınca `1` / `0`) |
+| `string` | bayt dizisi (sonu `\0` ile biter) |
+| `void` | yalnızca dönüş tipi olarak |
+| `list<int>`, `list<byte>` | dinamik, büyüyebilen dizi |
+| `T*` | işaretçi |
+| `T**` | çift işaretçi (üçlü işaretçi yok) |
+| `fn(T1, T2): R` | fonksiyon değeri |
+| `struct Ad` / `enum Ad` | kullanıcı tanımlı tipler |
+| `!T` | hata dönebilen fonksiyonun dönüş tipi (bkz. §19) |
 
-**Örtük dönüştürme kuralları:**
-- Tamsayı aileleri (`int`/`byte`/`int8..64`/`uint8..64`) birbirleriyle
-  aritmetik/karşılaştırma/atama/çağrı bağlamlarında örtük uyumludur (C'nin
-  "usual arithmetic conversions"ına yakın: daha geniş kazanır, eşit
-  genişlikte işaretsiz kazanır).
-- `float`/`double` birbiriyle örtük uyumludur (`float op double` her zaman
-  `double`'a genişler).
-- **Tamsayı ↔ float/double arasında örtük dönüşüm YOKTUR** — `int + float`
-  semantic error verir. Açık `toFloat`/`toDouble` builtin'i henüz yok.
+**Örtük dönüşümler:**
+- Tamsayı tipleri (`int`, `byte`, `intN`, `uintN`) birbirleriyle aritmetik, karşılaştırma, atama ve çağrı bağlamlarında örtük uyumludur.
+- `float` ve `double` birbirine örtük uyumludur.
+- Tamsayı ile kayan nokta arasında **örtük dönüşüm yoktur**. `toDouble`, `toFloat` gibi açık çevirimler kullanılır (bkz. §18).
 
 ---
 
-## 4. Değişkenler ve sabitler
+## 4. Değişkenler
 
-```
-var isim: tip = ifade;      // başlatılmış
-var isim: tip;               // başlatılmasız (struct/dizi/pointer için de geçerli)
-const AD: tip = ifade;       // sabit — atama/++/-- ile değiştirilemez
-```
-
-Tip çıkarımı yoktur; `:` sonrası tip her zaman açıkça yazılır (`efn` hariç,
-bkz. §7).
-
----
-
-## 5. Operatörler
-
-**Aritmetik:** `+ - * / %` — `%` yalnızca tamsayı tipleri üzerinde
-(`float`/`double` desteklenmez). `+` ayrıca `string` birleştirme için
-overload edilmiştir.
-
-**Kuvvet:** `^^` (C'deki `**` değil — `**pp` çift-dereference ile
-çakışmasın diye kasıtlı olarak farklı sembol seçildi).
-
-**Karşılaştırma:** `== != < <= > >=` — tamsayı, float/double, `bool`,
-`string`, pointer üzerinde çalışır (relational `< <= > >=` pointer için de
-geçerlidir). `string` karşılaştırması runtime'da `strcmp` ile yapılır
-(sözlük sırası); `==`/`!=` doğrudan içerik eşitliği, `< <= > >=` `strcmp`
-sonucunun işaretine göre.
-
-**Mantıksal:** `&& || !` — yalnızca `bool` operand.
-
-**Bit düzeyi:** `& | ^ << >>` — yalnızca tamsayı.
-
-**Atama:** `=` ve bileşik atamalar `+= -= *= /= %= &= |= ^= <<= >>= ^^=`
-(hepsi `x OP= e` → `x = x OP e` şeklinde desugar edilir; hedef `IDENT`,
-`IDENT[expr]` veya `expr.IDENT` olabilir).
-
-**Artırma/azaltma:** `++` / `--` — yalnızca postfix statement biçiminde
-(`x++;`), yalnızca `int` ailesi üzerinde, `const` üzerinde yasak.
-
-**Birli:** `-x` (negatif), `!x` (mantıksal değil), `&x` (adres al), `*x`
-(dereference).
-
-**Operatör önceliği** (düşükten yükseğe): `=` < `||` < `&&` < `|` < `^` <
-`&` < `== != < <= > >=` (non-assoc) < `<< >>` < `+ -` < `* / %` <
-birli `- !` < `^^` < indeksleme `[]` < alan erişimi `.`.
-
----
-
-## 6. Kontrol akışı
-
-### if / else if / else
-```
-if (cond) { ... }
-else if (cond2) { ... }
-else { ... }
+```rapid
+var isim: tip = ifade;     // başlatılmış
+var isim: tip;             // başlatılmamış (sıfır değeri değil, tanımsız)
+const AD: tip = ifade;     // sabit: atama, ++ ve -- ile değiştirilemez
 ```
 
-### while
-```
-while (cond) { ... }
-```
+Tip çıkarımı yoktur; her `var` ve `const` tipini açıkça yazar (`efn` parametreleri hariç, bkz. §8).
 
-### do-while
-```
-do {
-    ...
-} while (cond);
-```
-Gövde **en az bir kez** çalışır, ardından `cond` `true` olduğu sürece
-tekrarlanır. `continue`, gövdenin başına değil doğrudan koşul kontrolüne
-atlar (koşul hiçbir zaman atlanmaz). `while (cond);` unutulursa parse
-hatası verilir. Tek satırlık bir kısayolu yoktur.
-
-### for (klasik üç parçalı)
-```
-for (var i: int = 0; i < N; i++) { ... }
-```
-- `init`: yalnızca `var isim: tip = ifade;` biçiminde bir bildirim olabilir
-  (mevcut bir değişkene atama olamaz).
-- `post`: yalnızca `isim = ifade`, `isim++` veya `isim--` olabilir.
-- `init`'te bildirilen değişken, `for`'un tamamına (init+cond+post+body)
-  özel scope'tadır.
-- **`for`'un `while` gibi tek satırlık bir kısayolu yoktur** — üç parça da
-  (init/cond/post) zorunludur, hiçbiri opsiyonel değildir.
-
-### for-in (dizi/liste gezinme)
-```
-for (x in xs) { ... }
-```
-`xs` bir `T[]` (`byte[]`/`int32[]`/`float[]`/…), `list<int>` veya `list<byte>`
-olmalı; `x`, elemanın tipine (döngü gövdesine özel scope'ta) bağlanır. İçeride
-`while` + gizli
-indeks sayacına desugar edilir.
-
-### break / continue
-En içteki döngüyü hedefler (`while`/`do-while`/`for`/`for-in`); döngü
-dışında kullanımı semantic error'dur.
-
-### switch
-```
-switch (expr) {
-    case v1: ...
-    case v2: ...
-        break;
-    default: ...
+```rapid
+fn main() {
+    var x: int = 10;
+    const PI2: double = 6.28;
+    x = x + 1;
+    io::out(x);    // 11
+    io::out(PI2);  // 6.28
 }
 ```
-C tarzı fall-through (bir `case`'in sonuna `break` konmazsa bir sonrakine
-düşer); en fazla bir `default` olabilir; `case` değer tipi `switch`
-subject'iyle eşleşmelidir.
+
+Çıktı:
+```
+11
+6.28
+```
 
 ---
 
-## 7. Fonksiyonlar
+## 5. Literaller
 
-### Normal fonksiyon
+- **Tamsayı:** `42`, `0`, `1234`. Ondalık ve yalnızca işaretsiz; negatif değerler `-` işleci ile yazılır.
+- **Kayan nokta:** `3.14`, `0.5`. Yalnızca `d+.d+` biçiminde; üstel gösterim (`1e3`) ve onaltılık yoktur.
+- **String:** `"..."`; kaçış dizileri `\n`, `\t`, `\"`, `\\` (başka kaçış yoktur).
+- **Karakter:** `'a'`, `'\n'`, `'\t'`, `'\''`, `'\\'`. Değeri bir `byte`'tır.
+- **Bool:** `true`, `false`.
+- **Null:** `null`; herhangi bir işaretçi tipine atanabilir.
+
+---
+
+## 6. Operatörler
+
+**Aritmetik:** `+ - * / %`. `%` yalnızca tamsayılarda çalışır. `+` string'leri birleştirir.
+
+**Üs:** `a ^^ b`. C'deki `**` değil; `**p` (çift dereference) ile çakışmasın diye farklı sembol seçildi.
+
+**Karşılaştırma:** `== != < <= > >=`. Tamsayı, kayan nokta, bool, string ve işaretçilerde çalışır. String'ler sözlük sırasıyla (`strcmp`) karşılaştırılır.
+
+**Mantıksal:** `&& || !`. Yalnızca `bool` üzerinde.
+
+**Bit düzeyi:** `& | ^ << >>`. Yalnızca tamsayılarda.
+
+**Atama:** `=` ve bileşik atamalar `+= -= *= /= %= &= |= ^= <<= >>= ^^=`. Hedef bir değişken, dizi elemanı veya alan olabilir.
+
+**Artırma/azaltma:** `x++;` ve `x--;` yalnızca deyim olarak, yalnızca tamsayı değişkenler üzerinde; `const` üzerinde geçersiz.
+
+**Tekli:** `-x` (negatif), `!x` (mantıksal değil), `&x` (adres al), `*x` (dereference).
+
+**Öncelik** (düşükten yükseğe): `catch` < `=` (atama deyimi) < `||` < `&&` < `|` < `^` < `&` < `== != < <= > >=` < `<< >>` < `+ -` < `* / %` < tekli `- ! & * try` < `^^` < indeksleme `[]` < alan erişimi `.`.
+
+```rapid
+fn main() {
+    var a: int = 7;
+    io::out(a % 3);     // 1
+    io::out(2 ^^ 10);   // 1024
+    io::out(a & 3);     // 3
+    io::out(1 << 4);    // 16
+}
 ```
-fn ad(param1: tip1, param2: tip2): dönüş_tipi {
+
+Çıktı:
+```
+1
+1024
+3
+16
+```
+
+---
+
+## 7. Kontrol akışı
+
+```rapid
+if (koşul) { ... }
+else if (koşul2) { ... }
+else { ... }
+
+while (koşul) { ... }
+
+do {
+    ...
+} while (koşul);             // gövde en az bir kez çalışır
+
+for (var i: int = 0; i < n; i++) { ... }   // üç parça da zorunlu
+
+for (x in xs) { ... }        // dizi ya da list üzerinde
+
+break;      // en içteki döngüden çık
+continue;   // sonraki yinelemeye geç
+```
+
+- `for`'un başlığı yalnızca `var isim: tip = ifade;` biçiminde bir bildirim olabilir. Adım kısmı `isim = ifade`, `isim++` veya `isim--` olabilir.
+- `for-in` gövdesi `x`'i elemanın tipiyle bağlar. `xs` bir `T[]`, `list<int>` veya `list<byte>` olmalıdır.
+- `break` ve `continue` yalnızca döngü içinde geçerlidir.
+
+### switch
+
+```rapid
+switch (kod) {
+    case 1: io::out("bir"); break;
+    case 2: io::out("iki"); break;
+    default: io::out("diğer");
+}
+```
+
+- Her `case` gövdesi kendi içinde bitmelidir; `break` yoksa sonraki `case`'e düşülür (C tarzı).
+- En fazla bir `default` olabilir.
+- `case` değerinin tipi `switch` ifadesiyle uyumlu olmalıdır.
+
+```rapid
+fn main() {
+    var kod: int = 2;
+    switch (kod) {
+        case 1: io::out("bir"); break;
+        case 2: io::out("iki"); break;
+        default: io::out("diğer");
+    }
+}
+```
+
+Çıktı: `iki`
+
+---
+
+## 8. Fonksiyonlar
+
+```rapid
+fn ad(p1: tip1, p2: tip2): dönüş_tipi {
     ...
     return ifade;
 }
 ```
-Dönüş tipi yazılmazsa (`fn ad(params) { ... }`) `void` varsayılır.
-`return;` (değersiz) yalnızca `void` fonksiyonda, `return ifade;`
-(değerli) yalnızca `void`-olmayan fonksiyonda geçerlidir.
 
-Fonksiyonlar dosyada herhangi bir sırada tanımlanabilir; ileri referans ve
-doğrudan/dolaylı recursion serbestçe çalışır (semantic check iki geçişli:
-önce tüm imzalar toplanır, sonra gövdeler kontrol edilir).
+- Dönüş tipi yazılmazsa `void` varsayılır; `void` fonksiyonda `return;` (değersiz) kullanılır.
+- Fonksiyonlar dosyada herhangi bir sırada tanımlanabilir; doğrudan ve dolaylı özyineleme çalışır.
 
-### efn — tek ifadeli kısayol
+```rapid
+fn fakt(n: int): int {
+    if (n <= 1) { return 1; }
+    return n * fakt(n - 1);
+}
+
+fn main() {
+    io::out(fakt(5));   // 120
+}
 ```
-efn square(x) => x * x;
-efn greet(name: string) => "Hello " + name;
+
+### efn: tek ifadeli kısayol
+
+```rapid
+efn kare(x: int) => x * x;
+efn selam(ad: string) => "Merhaba " + ad;
 ```
-`efn AD(PARAMS) => IFADE;` parser seviyesinde gövdesi tek bir
-`return IFADE;` olan normal bir `fn`'e desugar edilir. Parametreler
-tipsiz yazılabilir (varsayılan `int`) ya da açıkça tiplenebilir, aynı
-`efn` içinde karışık kullanılabilir. Dönüş tipi ifadenin tipinden
-**çıkarılır**. Normal fonksiyonlarla tamamen aynı kurallara tabidir
-(yeniden tanımlama/reserved-isim/tip kontrolü).
+
+`efn AD(PARAMS) => IFADE;` gövdesi tek bir `return` olan bir `fn`'e dönüşür. Parametre
+tipi yazılmazsa `int`, dönüş tipi ifadeden çıkarılır.
+
+```rapid
+efn kare(x) => x * x;
+
+fn main() {
+    io::out(kare(9));   // 81
+}
+```
 
 ### private
-```
-private fn yardimci(...) { ... }
-```
-Tanımı yalnızca kendi dosyasına kapatır (bkz. §15).
 
-### Fonksiyon değerleri (first-class, closure YOK)
-```
-var op: fn(int): int = square;
-io::out(op(5));
-op = double;
+`private fn`, `private efn`, `private struct`, `private enum` yalnızca tanımlı olduğu
+dosyada görünür (bkz. §16).
 
-fn apply(f: fn(int): int, x: int): int { return f(x); }
+### Fonksiyon değerleri
+
+Parantezsiz bir fonksiyon adı `fn(...)` tipinde bir değerdir. Closure yoktur.
+
+```rapid
+fn iki(x: int): int { return x * 2; }
+
+fn uygula(f: fn(int): int, x: int): int {
+    return f(x);
+}
+
+fn main() {
+    io::out(uygula(iki, 21));   // 42
+}
 ```
-Bare bir fonksiyon adı (parantezsiz) otomatik olarak `fn(...)` tipinde bir
-değer sayılır. `fn(...)` düz bir tip tag'idir — tutulan gerçek fonksiyonun
-tam imzası çağrı sitesinde satır satır doğrulanmaz. Reserved builtin'ler
-(`push`/`len`/...) ve `extern fn` fonksiyon değeri olarak alınamaz.
+
+### Aşırı yükleme (overload)
+
+Aynı ad, farklı parametre tipleriyle birden fazla kez tanımlanabilir:
+
+```rapid
+fn goster(x: int): string { return "int"; }
+fn goster(x: string): string { return "string"; }
+
+fn main() {
+    io::out(goster(5));
+    io::out(goster("a"));
+}
+```
+
+Çıktı:
+```
+int
+string
+```
+
+Aynı imza iki kez tanımlanırsa `redeclaration` hatası verilir.
 
 ---
 
-## 8. Diziler ve listeler
+## 9. Diziler ve listeler
 
-### Sabit boyutlu dizi (`T[]`)
-`int[]` sınırlı kalmıyor: artık `byte[]`, `int16[]`, `int32[]`, `int64[]`,
-`float[]`, `double[]` ve işaretli/aksiz eşdeğer tiplerinden **herhangi biri**
-`T[]` biçiminde tanımlanabilir. `T`, desteklenen skaler tiplerden herhangi biri
-olanan bir temel türdür (struct/enum dizi desteklenmez).
-
-```
-var xs: int[]      = [1, 2, 3];
-var bs: byte[]     = [10, 20, 30];
-var i32: int32[]   = [1000, 2000];
-var dbl: float[]   = [1.5, 2.5, 3.5];
-
-xs[0];          // okuma
-xs[0] = 10;     // yazma (değer, dizinin elem tipine uyumlu olmalı)
-len(xs);        // 3 — compile-time'da hesaplanır
-for (v in xs) { io::out(v); }
-```
-
-Dizi literalindeki öğeler, beyaz/uzunluk farkını tolere eder ama **sayısal
-famililer karıştırılamaz**: `[1, 2.5]` geçersizdir (int+float karışık array
-reddedilir). Stack'te ayrılır. Literalin eleman genişliği (`byte` ise 1,
-`int32` ise 4 …) saklanır; kod üretimi `storeb`/`storeh`/`storew`/`stores`/
-`stored`/`storel` seçer.
-
-`len()` ve `for (v in xs)` bir **yerel** `T[]` üzerinde çalışır. **`len()`,
-bir fonksiyon parametresi olarak geçirilen `T[]` üzerinde çalışmaz** — pointer
-olarak geçtiği için boyutu çağrı sitesinde bilinmez; bu derleme zamanında açıkça
-reddedilir (bkz. §18). Aynı sınır `byte[]`/`int32[]` … tüm çeşitlerde geçerlidir.
+> **Not:** Sabit boyutlu `int[]` tipi dilde yoktur. Sabit boyutlu bir bellek bloğu için `alloc` ile `int*` kullanın (§13), uzunluğu kendiniz takip edin ya da `std/array.rapid` kütüphanesini kullanın (aşağıda).
 
 ### Dinamik liste (`list<int>`, `list<byte>`)
-```
-var xs: list<int> = [1, 2, 3];   // veya [] (boş)
-push(xs, 4);        // sona ekler, gerekirse kapasiteyi 2 katına çıkarır
-var ys: list<int> = listCopy(xs); // bağımsız derin kopya
-len(xs);             // eleman sayısı (runtime'da)
-```
-Heap'te `[len:8][cap:8][data...]` header'ıyla tutulur. `push`, gerekirse
-`xs`'i otomatik olarak yeni pointer'a günceller. `push`/`listCopy`/`len`
-derleyici tarafından reserve edilmiştir.
 
-`xs[i]` okuma/yazma ve `for (x in xs)` hem `int[]` hem `list<int>`/
-`list<byte>` üzerinde çalışır.
+```rapid
+fn main() {
+    var xs: list<int> = [1, 2, 3];
+    push(xs, 4);
+    var ys: list<int> = listCopy(xs);
+    io::out(len(xs));   // 4
+    io::out(ys[3]);     // 4
+}
+```
+
+- `push(xs, v)` sona ekler; gerekirse kapasiteyi artırır ve `xs`'i günceller.
+- `listCopy(xs)` bağımsız bir kopya döndürür.
+- `xs[i]` okuma ve yazma çalışır.
+
+### Uzunluk bilgisi taşıyan dizi (`std/array.rapid`)
+
+```rapid
+use "std/array.rapid" as array;
+
+fn main() {
+    var a: array::Array = array::new(4);
+    array::set(a, 0, 10);
+    array::set(a, 1, 20);
+    io::out(array::get(a, 1));   // 20
+    io::out(array::len(a));      // 4
+    a = array::push(a, 99);      // gerekirse yeniden ayırır, yeni değeri döndürür
+    io::out(array::len(a));      // 5
+    array::destroy(a);
+}
+```
+
+- `Array` bir struct'tır; uzunluk ve kapasite alanlarında saklanır, dolayısıyla fonksiyona geçirildiğinde de kaybolmaz.
+- `push` kapasiteyi aşarsa bellek yeniden ayrılabilir; sonucu her zaman `a = array::push(a, x);` biçiminde geri atayın.
+- Bellek `array::destroy(a)` ile serbest bırakılır.
 
 ---
 
-## 9. String'ler
+## 10. String'ler
 
+```rapid
+fn main() {
+    var s: string = "merhaba";
+    var t: string = s + " dünya";
+    io::out(t);          // merhaba dünya
+    io::out(len(s));     // 7
+    io::out(s == "merhaba");   // 1 (karşılaştırma sonucu int: doğru=1, yanlış=0)
+    io::out(s[0]);       // m (byte, io::out karakter olarak basar)
+}
 ```
-var s: string = "merhaba\ndunya";   // \n \t \" \\ escape'leri desteklenir
-var t: string = s + "!";            // birleştirme (rapidc_strcat)
-s == t;  s != t;  s < t;            // strcmp tabanlı karşılaştırma
-s[i];                                 // byte okuma (yazma yok)
-len(s);                               // strlen
-toInt(s);      // string -> int
-toString(42);  // int/byte -> string
-```
+
+- `+` birleştirir; `== != < <= > >=` karşılaştırır ve `1` ya da `0` döndürür.
+- `s[i]` bir `byte` okur; yazma yoktur. `byte` değerini sayı olarak görmek için `int` tipine dönüştürün (`var c: int = s[0];`) ya da `io::out` ile karakter olarak basın.
+- `toInt(s)` ve `toString(n)` dönüşüm yapar (bkz. §18).
 
 ---
 
-## 10. Struct'lar
+## 11. Struct'lar
 
-```
-struct Point {
+```rapid
+struct Nokta {
     x: int;
     y: int;
 }
 
 fn main() {
-    var p: Point = Point { x: 1, y: 2 };
-    io::out(p.x);
+    var p: Nokta = Nokta { x: 1, y: 2 };
     p.x = 5;
+    io::out(p.x);   // 5
+    io::out(p.y);   // 2
 }
 ```
-Alanlar `;` veya `,` ile ayrılır — **her alandan sonra** (son alan dahil)
-bir ayraç gerekir; sondaki ayracı atlamak parse hatası verir. Struct
-literal alan sırası bildirim sırasıyla aynı olmak zorunda değildir.
-`private struct` ile dosyaya kapatılabilir. Alan erişimi zincirlenebilir
-(`o.inner.a`), iç içe struct alanları desteklenir.
+
+- Alan bildirimleri `;` veya `,` ile ayrılır ve **son alandan sonra da ayraç gerekir**.
+- Literalde alan sırası bildirim sırasıyla aynı olmak zorunda değildir.
+- Alan erişimi zincirlenebilir (`o.ic.a`); iç içe struct alanları desteklenir.
+- Struct değerleri atanabilir (`b = a;`) ve fonksiyona geçirilebilir; atama her zaman değer kopyalar.
 
 ---
 
-## 11. Enum'lar
+## 12. Enum'lar
 
-```
-enum Color {
-    Red,
-    Green,
-    Blue = 10
+```rapid
+enum Renk {
+    Kirmizi,
+    Yesil,
+    Mavi = 10
 }
 
-var c: Color = Color::Blue;
+fn main() {
+    var c: Renk = Renk::Mavi;
+    io::out(toInt(c));                 // 10
+    io::out(toInt(Renk::Yesil));       // 1
+}
 ```
-Üye değeri verilmezse önceki üyeden +1 (ilk üye 0'dan başlar). `private
-enum` ile dosyaya kapatılabilir.
+
+- İlk üyenin değeri 0'dır; değer verilmeyen her üye bir öncekinden 1 büyüktür.
+- Üye değeri yalnızca negatif olmayan bir tamsayı literali olabilir.
+- `toInt(enum_değeri)` tamsayıya çevirir.
 
 ---
 
-## 12. İşaretçiler (pointer)
+## 13. İşaretçiler
 
-```
-var x: int = 42;
-var p: int* = &x;      // adres al
-var pp: int** = &p;    // pointere pointer
-
-*p;          // dereference (okuma)
-*p = 100;    // dereference (yazma)
-**pp;        // çift dereference
-```
-`T*` herhangi bir `base_type`'a uygulanabilir (`void*` hariç — reddedilir).
-`T**` desteklenir ama `T***` (üç seviye) grammar hatası verir. İki pointer
-`==`/`!=`/`< <= > >=`/`-` (fark) ile karşılaştırılabilir; pointee tipleri
-farklıysa (biri `null` değilse) semantic error. `null`, herhangi bir `T*`
-ile karşılaştırılabilir (kendi sabit pointee tipi yoktur).
-
-`&`, yalnızca "adreslenebilir" bir lvalue'ya (int/byte gibi
-`type_ptr_ok()` tipinde bir değişkene) uygulanabilir — `float`/`double`
-lvalue'ların adresi alınamaz.
-
-### 12.1 Pointer aritmetiği (C semantiği)
-
-`T*` ile `int` arasında `+`, `-` (ve ters sıralama `int + T*`) desteklenir;
-`T* - T*` iki pointerun arasındaki **eleman** sayısını verir (byte farkı değil).
-İşletme, pointerin gösterdiği tipe göre ölçeklenir — yani `p + 1`, `p`'nin
-gösterdiği türün byte cinsinden boyutu kadar ileri gider (`int*` için 8,
-`byte*` için 1). `p++`/`p--` da aynı ölçeklendirme kurallarıyla çalışır.
-
-```
-var a: int[] = [10, 20, 30, 40, 50];
-var p: int* = &a[0];
-io::out(*(p + 1));   // 20  — ölçeklendirilmiş: a[1]
-io::out(*(2 + p));   // 30  — int + T* da geçer
-var q: int* = p + 3;
-io::out(q - p);      // 3   — eleman farkı
-p++;
-io::out(*p);         // 20
+```rapid
+fn main() {
+    var x: int = 42;
+    var p: int* = &x;
+    *p = 100;
+    io::out(x);     // 100
+    io::out(*p);    // 100
+}
 ```
 
-Ayrıca `T*` üzerinde doğrudan `p[i]` okuma/yazma da desteklenir (C'deki
-`p[i]` == `*(p+i)` eşdeğeri), ölçeklendirme aynı kuralla yapılır:
+- `&x` yalnızca tamsayı ve `byte` değişkenlerinin adresini alır; `float`/`double` adresi alınamaz.
+- `T*` herhangi bir tipe uygulanabilir (`void*` reddedilir). `T**` de vardır.
+- `null` her işaretçi tipine atanabilir ve karşılaştırılabilir.
 
-```
-io::out(p[1]);        // a[1] == 20
-p[2] = 300;           // a[2]'yi yazar (p a[0]'da iken)
-io::out(a[2]);        // 300
+### Pointer aritmetiği
+
+`T*` ile `int` arasında `+` ve `-`, ve iki işaretçi arasında `-` (eleman sayısı) desteklenir. Adımlar gösterilen tipin boyutuna göre ölçeklenir.
+
+```rapid
+fn main() {
+    var a: int* = alloc(32);       // 4 int için yer
+    a[0] = 10; a[1] = 20; a[2] = 30; a[3] = 40;
+    var p: int* = a;
+    io::out(*(p + 1));   // 20
+    io::out(p[2]);       // 30
+    var q: int* = p + 3;
+    io::out(q - p);      // 3
+    free(a);
+}
 ```
 
-Yalnızca `+` ve `-` kullanılabilir; `int - T*` (ters yönlü çıkarma) ve
-işaretçilerle `*`/`/`/`%` gibi diğer aritmetikler semantic hatasıdır — bu,
-C'nin aynı kısıtlamalarını yansıtır.
+`int - T*` ve işaretçilerle `*`, `/`, `%` kullanılamaz.
+
+### alloc / free
+
+```rapid
+fn main() {
+    var p: int* = alloc(64);   // 64 bayt, tip atamadan çıkarılır
+    *p = 7;
+    io::out(*p);               // 7
+    free(p);
+}
+```
 
 ---
 
-## 13. `io::` — girdi/çıktı
+## 14. io:: girdi/çıktı
 
+```rapid
+io::out(x);                       // tek değer, sonunda satır sonu
+io::out("ad={} yaş={}", ad, 25);  // "{}" yer tutucuları sırayla doldurulur
+var satir: string = io::in();     // stdin'den bir satır (sondaki \n atılır)
 ```
-io::out(x);                        // tek değer + newline
-io::out("Merhaba, {}! Yas: {}", name, 25);  // {} yer tutuculu format
-var line: string = io::in();       // stdin'den bir satır oku (trailing \n atılır)
-```
-Çok argümanlı `io::out(fmt, ...)`, `fmt` içindeki her `{}`'yi sırasıyla
-argümanlarla değiştirir (int/byte/string karışık olabilir; **float/double
-desteklenmez** bu formda — yalnızca tek argümanlı `io::out(f)` float
-basar, `%g` formatıyla).
 
-**Dosya G/Ç (ham syscall wrapper'ları):**
-```
-io::open(path: string, flags: int, mode: int): int   // fd döner, hata: negatif
-io::read(fd: int, buf: byte*|int*|string, count: int): int
-io::write(fd: int, buf: byte*|int*|string, count: int): int
+Dosya işlemleri (ham sistem çağrısı sarmalayıcıları):
+
+```rapid
+io::open(yol: string, bayraklar: int, kip: int): int   // fd; hata durumunda negatif
+io::read(fd: int, tampon, adet: int): int              // okunan bayt sayısı
+io::write(fd: int, tampon, adet: int): int             // yazılan bayt sayısı
 io::close(fd: int): int
-io::errno(): int   // son io:: çağrısının errno'su (yalnızca başarısızlıkta anlamlı)
+io::errno(): int                                       // son io:: çağrısının errno'su
 ```
-Yaygın flag değerleri (dilde henüz sabit yok, ham int girilir):
-`O_RDONLY=0 O_WRONLY=1 O_RDWR=2 O_CREAT=64 O_TRUNC=512 O_APPEND=1024`
-(bit-or ile birleştirilir, örn. `O_WRONLY|O_CREAT|O_TRUNC = 577`).
+
+`tampon` bir `byte*`, `int*` veya `string` olabilir. Bayraklar sabit olarak tanımlı değildir; sayı olarak yazılır (`O_RDONLY=0`, `O_WRONLY=1`, `O_CREAT=64`, `O_TRUNC=512`, `O_APPEND=1024`; birleştirmek için `|`).
+
+```rapid
+fn main() {
+    var fd: int = io::open("/tmp/rapid-ornek.txt", 577, 420);  // O_WRONLY|O_CREAT|O_TRUNC
+    io::write(fd, "merhaba\n", 8);
+    io::close(fd);
+}
+```
 
 ---
 
-## 14. Sistem programlama primitifleri
+## 15. Sistem programlama
 
+```rapid
+var p: int* = alloc(64);     // bellek ayır
+free(p);                     // serbest bırak
+var pid: int = syscall(39, 0, 0, 0, 0, 0, 0);   // ham Linux sistem çağrısı (getpid)
 ```
-var p: int* = alloc(64);   // malloc benzeri, byte cinsinden boyut
-*p = 42;
-free(p);
 
-var pid: int = syscall(39, 0, 0, 0, 0, 0, 0);  // ham Linux syscall (SYS_getpid)
-```
-`syscall`, 1 (yalnızca numara) ile 7 (numara + 6 argüman) arasında int
-argüman alır. `alloc`/`free`/`syscall` reserve isimlerdir.
+`syscall` 1 ile 7 arasında tamsayı argüman alır (numara ve en fazla altı argüman).
+`alloc`, `free`, `syscall` ve `push` derleyicinin yerleşik isimleridir; yeniden tanımlanamaz.
 
 ---
 
-## 15. Modüller (`use`)
+## 16. Modüller (use)
 
-```
-use "dosya.rapid";              // içe aktar (kaynak-seviyesi önişlemci)
-use "dosya.rapid" as takma_ad;  // alias altında içe aktar
-```
-`use`, `main.c` içinde `yyparse()` çağrılmadan önce çalışan bir metin
-birleştirme adımıdır — lexer/parser bunun tek dosya olduğunu bilmez.
-Aynı dosya birden fazla yerden `use` edilirse yalnızca bir kez dahil
-edilir (diamond import); döngüsel `use` derleme zamanında reddedilir.
-
-Alias'lı içe aktarımda, o dosyanın public üst-seviye isimleri yalnızca
-`takma_ad::isim` ile erişilebilir:
-```
-use "vecmath.rapid" as vm;
-io::out(vm::add(3, 4));
+```rapid
+use "yardimci.rapid";              // içe aktar
+use "yardimci.rapid" as y;         // takma ad altında
 ```
 
-`private fn`/`efn`/`struct`/`enum`, tanımı yalnızca kendi dosyasına
-kapatır — `use` eden başka bir dosya (alias ile bile) erişemez. Bir
-modülün kendi `main`'i, entry-point dosyası dışında her zaman örtük
-private kabul edilir (iki dosyanın `main` çakışması olmaz).
+- `use` kaynak düzeyinde birleştirme yapar; aynı dosya birden fazla kez içe alınsa da bir kez dahil edilir.
+- Takma adla içe alınan dosyanın üst düzey isimleri `takma::isim` ile erişilir.
+- `private` tanımlar yalnızca kendi dosyasında görünür.
+- Yol, kullanan dosyaya göre göreli olarak çözülür.
 
-`use` yolları kullanan dosyaya göre relative'dir (mutlak yol da kabul
-edilir).
+`yardimci.rapid`:
+```rapid
+fn topla(a: int, b: int): int { return a + b; }
+```
+
+`main.rapid`:
+```rapid
+use "yardimci.rapid" as y;
+
+fn main() {
+    io::out(y::topla(3, 4));   // 7
+}
+```
 
 ---
 
-## 16. FFI — dış fonksiyonlar
+## 17. FFI
 
-Ayrıntılar için `FFI-MANUAL.md`; kısa özet:
+### extern fn: C fonksiyonu bildirimi
 
-### extern fn — C fonksiyonu bildirimi
-```
+```rapid
 extern fn strlen(s: string): int;
-extern fn printf(fmt: string, ...): int;   // varargs: sondaki `, ...`
-extern fn exit(code: int): void;
+extern fn printf(fmt: string, ...): int;   // değişken argümanlı
 ```
-Gövdesiz, `;` ile biter, dönüş tipi her zaman açık yazılmalıdır. Yalnızca
-doğrudan isimle çağrılabilir (fonksiyon değeri olarak alınamaz).
 
-### link — harici kütüphane linkleme
-```
-link "m";          // -lm
+Gövdesiz, `;` ile biter; dönüş tipi açıkça yazılır. Yalnızca doğrudan isimle çağrılır.
+
+### link: harici kütüphane
+
+```rapid
+link "m";                 // derleme sonunda -lm
 extern fn sqrt(x: double): double;
 ```
-Son `cc` link komutuna `-l<isim>` ekler.
 
-### shim — otomatik C shim derleme
-```
-shim "sqlite3_shim.c";   // rapidc kendisi `cc -c` ile derleyip linke ekler
-```
-`use` ile aynı relative-yol çözümlemesini kullanır; ayrı bir `cc -c`
-adımına gerek kalmaz.
+### shim: C kaynak dosyası
 
-**Güvenlik:** bir `shim "...";` direktifi (doğrudan dosyanızda ya da `use`
-ile dahil ettiğiniz herhangi bir dosyada — `std/net.rapid`/`ffi/sqlite3.rapid`
-dahil) rapidc'nin, o C dosyasını derleyip çıktı ikilinize **gömmesine**
-yol açar. Güvenmediğiniz bir `.rapid` dosyasını derlemek, onun işaret
-ettiği keyfi C kodunu da derleyip çalıştırılabilir hale getirmemeli —
-bu yüzden rapidc varsayılan olarak bir shim gördüğünde derlemeyi durdurur
-ve açık `-allow-shim` bayrağı ister:
+```rapid
+shim "yardim.c";          // rapidc bu C dosyasını derleyip bağlar
 ```
+
+Güvenlik: `shim` içeren bir dosyayı derlemek, dosyanın işaret ettiği C kodunu derleyip
+ikiliye gömer. Bu yüzden `shim` görüldüğünde derleyici `-allow-shim` bayrağı ister:
+
+```sh
 rapidc program.rapid -o program -allow-shim
 ```
-`std/net.rapid` veya `ffi/sqlite3.rapid` kullanan programlar bu bayrak
-olmadan derlenmez; bu, "üçüncü taraf `.rapid` dosyasını hiç şüphelenmeden
-derleme" senaryosunun güvenli varsayılan olması içindir.
 
-### keyword — yeniden adlandırılabilir FFI kısayolu
+### keyword: yeniden adlandırılmış FFI kısayolu
+
+```rapid
+keyword mutlak(x: int): int => extern "abs";
 ```
-keyword sqrt(x: double): double  => extern "sqrt" from "m";
-keyword httpGet(url: string, out_status: int*): string
-    => extern "rapidc_http_get";
-```
-`keyword AD(...) => extern "csembol" [from "kütüphane"];`, derleyici
-koduna dokunmadan, saf metinsel bir genişletme adımında (`module.c`)
-`link` + `extern fn` (+ isim farklıysa bir `efn` forwarding wrapper'ı)
-çiftine dönüştürülür. `use` edilen bir dosya içinde tanımlanabilir —
-yani bir "FFI keyword kütüphanesi" ayrı `.rapid` dosyasında toplanıp
-projeler arasında paylaşılabilir. Standart kütüphane bunun üstüne
-kuruludur: `std/math.rapid` (libm, 28 fonksiyon), `std/net.rapid`
-(libcurl üzerinden basit HTTP GET).
+
+`keyword AD(...) => extern "csembol" [from "kütüphane"];` derleyici tarafından
+`link` + `extern fn` çiftine ve gerekirse bir `efn` sarmalayıcıya açılır.
+Standart kütüphane bu mekanizmayla yazılmıştır (bkz. §18).
 
 ---
 
-## 17. Hata mesajları
+## 18. Standart kütüphane
 
-`rapidc`, kaynağı iki aşamada denetler:
+`std/std.rapid` her programa otomatik dahil edilir (kapatmak için `-nostd`).
+Aşağıdaki isimler öneksiz kullanılabilir (`std::` öneki de geçerlidir):
 
-**Syntax hataları (parser):** `dosya:N: parse error: mesaj` biçiminde,
-dosya yolu ve satır numarasıyla basılır (M42; `use` ile içe alınan
-dosyalarda da o dosyanın kendi satırı). Parser bir syntax hatasında tamamen durmaz —
-bozuk statement/tanımı bir sonraki `;` veya `}`'a kadar atlayıp
-dosyanın geri kalanını parse etmeye devam eder, böylece tek çalıştırmada
-birden fazla syntax hatası birden raporlanabilir. Herhangi bir syntax
-hatası varsa derleme yine de `parse failed` ile başarısız sonuçlanır.
+| İsim | Açıklama |
+|---|---|
+| `len(x)` | string, dizi veya list uzunluğu |
+| `listCopy(xs)` | list'in bağımsız kopyası |
+| `toInt(x)` | string, double, enum veya int'ten `int` |
+| `toString(x)` | int veya byte'tan `string` |
+| `toDouble(x)`, `toFloat(x)` | sayı dönüşümleri |
+| `lasterr()`, `errname(kod)` | hata yönetimi (bkz. §19) |
 
-**Semantic hataları (M42):** `dosya:N: semantic error: mesaj: isim` biçiminde
-basılır. Konum, hatanın bulunduğu en içteki ifade/statement'ın satırıdır;
-birkaç satıra yayılan ifadelerde son tokenin satırı gösterilebilir. Konumu
-olmayan nadir hatalar (ör. `no main function found`) eski biçimde
-(`semantic error: mesaj: isim`) basılır.
-Semantic check de ilk hatada durmaz, bulduğu tüm hataları biriktirip
-hepsini raporladıktan sonra `semantic check failed` ile başarısız olur.
+Ayrıca `std/` altında ayrı dosyalar var; kullanmak için `use` edilir:
+`std/math.rapid` (libm), `std/string.rapid`, `std/error.rapid`, `std/io.rapid`,
+`std/array.rapid`, `std/map.rapid`, `std/net.rapid` (libcurl üzerinden HTTP GET).
 
 ---
 
-## 19. Standart çekirdek kütüphane: `std/std.rapid` ve overload (M41)
+## 19. Hata yönetimi
 
-```
-// len, listCopy, toInt, toString, toFloat, toDouble, syscall: use satırı GEREKMEZ,
-// std/std.rapid her programa otomatik dahil edilir (kapatmak için: rapidc ... -nostd)
-io::out(toInt("42") + len("abc"));   // öneksiz (legacy yazım)
-io::out(std::toString(7));           // önek opsiyonel
-```
-Kütüphane `module std global;` ile yazılmıştır: isimleri mangle edilmez, `std::`
-öneki silinir. Açık `use "std/std.rapid" as s;` ek bir önek olarak (`s::toInt`) çalışır.
-Açık `use` yolu göreli bulunamazsa `rapidc`'nin dizininde aranır.
+Hata yönetimi bir istisna mekanizması değildir. Hata dönebilen fonksiyon `!T` ile
+işaretlenir; hata dönen çağrının sonucu `try` ya da `catch` ile ele alınmalıdır.
 
-**Overload:** ayni adda, parametre tipleri farklı birden fazla `fn`/`efn` tanımlanabilir:
-```
-fn show(x: int): string    { return "int"; }
-fn show(x: string): string { return "str"; }
-```
-Seçim argüman tiplerine göre yapılır (tam eşleşme, tamsayı/float uyumundan önce gelir;
-eşitlikte ilk tanım). Aynı imza `redeclaration` hatasıdır; `extern fn` overload edilemez.
-Overload'lu bir ismin bare adı (`var f: fn(int): int = show;`) ilk tanıma bağlanır.
-
-Derleyicide kalan icsel fonksiyonlar: `push`, `alloc`, `free`, `toInt(enum)`.
-
----
-
-## 18. Bilinen sınırlar
-
-- `len()`, bir fonksiyon parametresi olarak geçirilen `int[]` üzerinde
-  çalışmaz (derleme zamanında reddedilir) — boyut bilgisi ham pointer'la
-  taşınmaz; boyutu ayrı bir `int` parametre olarak geçirin.
-- `T***` (üç seviye pointer) desteklenmiyor, yalnızca `T*`/`T**`.
-- `void*` reddedilir.
-- `float`/`double` için: pointer yok, `++`/`--` yok, array/list eleman
-  tipi olarak henüz yok, çok argümanlı `io::out(fmt, ...)` içinde
-  desteklenmiyor, tamsayı tiplerine örtük dönüştürülmüyor.
-- `int8..64`/`uint8..64` için işaretçi (`int32*` gibi) yok — yalnızca
-  `int*`/`byte*`.
-- Fonksiyon değerleri (`fn(...)`) closure yakalamaz, tam imza kontrolü
-  yapılmaz, `extern fn` fonksiyon değeri olarak alınamaz.
-- `array`/`struct`'ı by-value bir `extern fn`'e geçirmek/döndürmek C ABI
-  uyumu garanti edilmeden test edilmemiştir.
-- Semantic hata mesajlarında satır numarası yoktur (yalnızca syntax
-  hatalarında var).
-
-
----
-
-## 20. Hata yönetimi (M43)
-
-Hata yönetimi, Zig'deki "error union" modelinin sade bir uyarlamasıdır: istisna
-(exception) yoktur, gizli kontrol akışı yoktur ve bir hatayı **yok saymak
-derleme hatasıdır**.
-
-### Söz dizimi
-
-```
-fn parse(s: string): !int {          // `!T`: int döner VEYA hata verir
-    if (len(s) == 0) { fail error::Empty; }
-    return toInt(s);
+```rapid
+fn bol(a: int, b: int): !int {
+    if (b == 0) { fail error::Sifir; }
+    return a / b;
 }
 
-fn twice(s: string): !int {
-    var v: int = try parse(s);       // hata varsa AYNI hatayla buradan da çık
+fn iki_kez_bol(a: int, b: int): !int {
+    var v: int = try bol(a, b);    // hata varsa bu fonksiyon da hatayla döner
     return v * 2;
 }
 
 fn main() {
-    io::out(twice("21") catch 0);    // hata varsa varsayılan değer: 42
-    io::out(twice("") catch -1);     // -1
-    io::out(errname(lasterr()));     // "Empty"
+    io::out(iki_kez_bol(20, 5) catch -1);   // 8
+    io::out(bol(1, 0) catch -1);   // -1
+    io::out(errname(lasterr()));   // Sifir
 }
 ```
 
 | Yapı | Anlamı |
 |---|---|
-| `: !T` | Fonksiyon `T` döndürebilir ya da hata verebilir (`!void` de olur). |
-| `fail error::Ad;` | Bu fonksiyondan `Ad` hatasıyla çık. Yalnızca `: !T` fonksiyonda geçerli. |
-| `try çağrı` | Hata varsa aynı hatayla geri dön; yoksa değeri ver. Yalnızca `: !T` fonksiyonda. |
-| `çağrı catch varsayılan` | Hata varsa hatayı "yakala" ve `varsayılan`ı kullan (yalnızca hata olursa değerlendirilir). `!void` çağrıda varsayılan yalnızca yan etki içindir (`f() catch io::out("hata");`). |
-| `error::Ad` | Hata değeri (bir `int` kodu, ≥ 1). İlk kullanımda otomatik tanımlanır. |
-| `lasterr()` | En son `catch` ile yakalanan hatanın kodu (`std`'den; hiç yakalanmadıysa 0). |
-| `errname(kod)` | Hata kodunun adı (`error::Empty` → `"Empty"`). |
+| `: !T` | fonksiyon `T` ya da hata döner |
+| `fail error::Ad;` | bu fonksiyondan `Ad` hatasıyla çık (yalnızca `!T` içinde) |
+| `try çağrı` | hata varsa aynı hatayla dön, yoksa değeri ver (yalnızca `!T` içinde) |
+| `çağrı catch varsayılan` | hata varsa `varsayılan`ı kullan |
+| `lasterr()` | son yakalanan hatanın kodu (yoksa 0) |
+| `errname(kod)` | hata kodunun adı |
 
-`catch` en düşük öncelikli ikili işleçtir (`a() catch b + c` = `a() catch (b + c)`).
-`try` tekli işleç gibi sıkı bağlanır (`try a() + try b()` = `(try a()) + (try b())`).
+Kurallar:
+- Hata dönebilen bir çağrı yalnızca `try` ya da `catch` ile kullanılabilir. `var x: int = bol(1, 0);` derleme hatasıdır.
+- `main` `!T` olamaz; hataları `catch` ile ele almalısınız.
+- `catch`'in varsayılan değeri çağrının sonuç tipiyle uyumlu olmalıdır.
+- Hata dönebilen fonksiyon fonksiyon değeri olarak alınamaz.
+- Hatanın bir yükü (payload) yoktur; yalnızca kod ve ad vardır.
 
-### Derleyicinin zorladığı kurallar
+---
 
-- Hata dönebilen bir çağrı **yalnızca** `try` veya `catch` ile kullanılabilir.
-  `var x: int = parse(s);` ve tek başına `parse(s);` semantic hatadır.
-- `try` ve `fail`, yalnızca kendisi `: !T` olan fonksiyonda geçerlidir.
-  `main` `!T` olamaz: hataları `catch` ile bitirmelisin.
-- `try`/`catch` yalnızca hata dönebilen bir **çağrıya** uygulanır.
-- `catch` varsayılanının tipi çağrı sonucuyla uyumlu olmalıdır (`double` sonuç için `1` değil `1.0`).
-- Hata dönebilen fonksiyon fonksiyon değeri olarak alınamaz (`var f: fn(): int = p;` hatadır).
-- `: !T` ile struct değer dönülemez (şimdilik); `extern fn` hata dönemez.
+## 20. Derleyici bayrakları ve hedefler
 
-### Nasıl çalışır
+```
+rapidc program.rapid [-o çıktı] [-l kütüphane] [-obj dosya.o]
+                     [-nostd] [-allow-shim] [-target gnu|musl]
+```
 
-Hata dönen fonksiyon, hata anında global `rapid_err` değişkenine sıfırdan farklı
-kodu yazıp boş değer döndürür. `try` çağrıdan sonra bu değişkene bakar ve doluysa
-fonksiyondan çıkar; `catch` kodu `rapid_last`'a taşıyıp temizler. Derleyici,
-hata dönebilen çağrıların `try`/`catch` dışında kullanılmasına izin vermediği için
-normal kodda `rapid_err` her zaman 0'dır. Maliyet: hata dönebilen her çağrıdan sonra
-bir bellek okuması ve bir dallanma; ek tahsis yok, `unwinding` yok, çalışma zamanında
-tür bilgisi yok.
+| Bayrak | Anlamı |
+|---|---|
+| `-o` | çıktı dosyası |
+| `-l` | ek kütüphane (`-lkütüphane`) |
+| `-obj` | ek nesne dosyası |
+| `-nostd` | `std/std.rapid` otomatik eklenmez |
+| `-allow-shim` | `shim` direktiflerine izin verir |
+| `-target gnu` | varsayılan; `cc` ile dinamik glibc ikilisi |
+| `-target musl` | `musl-gcc -static` ile statik musl ikilisi (bkz. `MUSL.md`) |
 
-### Sınırlar (bilinçli veya henüz yapılmadı)
+`-target musl` için her bağlanan kütüphanenin statik olarak bağlanabilmesi gerekir.
+Eksik kütüphane derleme başında açık bir hatayla bildirilir.
 
-- Hatanın bir **yükü (payload)** yoktur, yalnızca kodu ve adı vardır; `catch |e|` ile
-  bağlama yok, bunun için `lasterr()` kullanılır (en son yakalananı verir).
-- Hata adları bildirilmez: `error::Ad` ilk kullanımda tanımlanır ve tüm modüllerde
-  **tek ortak ad uzayındadır**. Yazım hatası (`error::NotFond`) sessizce yeni bir hata olur.
-- Global durum kullanıldığı için çok iş parçacıklı (thread) kullanımda güvenli değildir
-  (dilde thread yok). `defer`/temizlik mekanizması yok.
+---
+
+## 21. Hata mesajları
+
+Sözdizimi hataları `dosya:satır: parse error: mesaj` biçiminde basılır. Parser bir hatadan
+sonra bir sonraki `;` ya da `}`'a kadar atlayıp devam eder, böylece birden fazla hata birlikte
+raporlanır.
+
+Anlamsal hatalar `dosya:satır: semantic error: mesaj` biçiminde basılır; tüm hatalar
+toplanıp sonunda rapor edilir.
+
+---
+
+## 22. Bilinen sınırlar
+
+- Üst düzeyde `const` ve `var` yoktur.
+- `/* ... */` yorumu yoktur.
+- Kayan nokta: üstel gösterim, onaltılık literal, `%`, `++`/`--`, dizi/list elemanı olarak kullanım
+  ve `io::out(fmt, ...)` içinde biçimlendirme yoktur (`io::out(f)` tek argümanla basılır).
+- Tamsayı ile kayan nokta arasında örtük dönüşüm yoktur.
+- Tamsayı genişlikleri için işaretçi yoktur; yalnızca `int*` ve `byte*`.
+- `T***` yoktur; `void*` reddedilir.
+- Fonksiyon değerleri closure yakalamaz; `extern fn` fonksiyon değeri olarak alınamaz.
+- Yapılar (`struct`) değer olarak `extern fn`'e geçirilirse C ABI uyumu test edilmemiştir.
+- Fonksiyon parametresi olarak geçirilen dizinin boyutu bilinmez; `len()` derleme zamanında reddedilir.
+- Semantik hata mesajlarında satır numarası yoktur (yalnızca sözdizimi hatalarında var).

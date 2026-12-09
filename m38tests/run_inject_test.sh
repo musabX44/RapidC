@@ -1,7 +1,7 @@
 #!/bin/bash
 # M38: komut enjeksiyonu regresyon testi. Kullanim: m38tests/run_inject_test.sh
 # (repo kokunden, `make` sonrasi). Basarisizlikta 1 doner.
-RAPIDC="$(cd "$(dirname "$0")/.." && pwd)/rapidc"
+RAPIDC="${RAPIDC:-$(cd "$(dirname "$0")/.." && pwd)/rapidc}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 cd "$W" || exit 1
