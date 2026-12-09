@@ -23,6 +23,13 @@ FAIL_NAME_RE='extern_redecl_error|cross_file_conflict_error|dup_extern_same_file
 command -v qbe >/dev/null || { echo "qbe PATH'te degil"; exit 2; }
 
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+if [ "${RAPIDC_TARGET:-}" = "musl" ]; then
+  # musl modu: her derleme -target musl ile calisir (sarmalayici).
+  printf '#!/bin/sh\nexec "%s" "$@" -target musl\n' "$RAPIDC" > "$W/rapidc-musl"
+  chmod +x "$W/rapidc-musl"
+  RAPIDC="$W/rapidc-musl"
+fi
+export RAPIDC
 pass=0; fail=0; skip=0
 
 report() { # durum ad [ayrinti]

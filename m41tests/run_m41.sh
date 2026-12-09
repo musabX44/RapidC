@@ -1,7 +1,7 @@
 #!/bin/bash
 # M41 regresyon testi. Kullanim: m41tests/run_m41.sh (repo kokunden, `make` sonrasi).
 HERE="$(cd "$(dirname "$0")" && pwd)"
-RAPIDC="$HERE/../rapidc"
+RAPIDC="${RAPIDC:-$HERE/../rapidc}"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 fail=0
 for src in "$HERE"/test_m41_*.rapid; do
